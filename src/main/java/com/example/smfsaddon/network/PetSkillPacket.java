@@ -1,6 +1,7 @@
 package com.example.smfsaddon.network;
 
 import com.example.smfsaddon.SmfsAddon;
+import com.example.smfsaddon.dismember.FragmentAbilities;
 import com.xie.smfs.common.events.PlayerEvents;
 import com.xie.smfs.damage.ModDamageSources;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
@@ -68,13 +69,17 @@ public final class PetSkillPacket {
     }
 
     private static void handle(ServerPlayerEntity player, byte action) {
+        if (action < SKIN_V || action > BONE_G) {
+            return;
+        }
         String need = (action <= SKIN_G) ? "pijiagu_skin" : "pijiagu_bone";
         if (!PlayerEvents.hasGhostType(player, need)) {
             return;
         }
         long now = player.getWorld().getTime();
+        float strength = FragmentAbilities.fraction(player, need);
         long[] last = LAST_USE.computeIfAbsent(player.getUuid(), k -> new long[4]);
-        if (now - last[action] < COOLDOWN[action]) {
+        if (now - last[action] < COOLDOWN[action] / strength) {
             return;
         }
         last[action] = now;
@@ -83,39 +88,40 @@ public final class PetSkillPacket {
             return;
         }
         switch (action) {
-            case SKIN_V -> faceWrap(world, player);
-            case SKIN_G -> selfWrap(world, player);
-            case BONE_V -> boneSpike(world, player);
-            default -> forceKneel(world, player);
+            case SKIN_V -> faceWrap(world, player, strength);
+            case SKIN_G -> selfWrap(player, strength);
+            case BONE_V -> boneSpike(world, player, strength);
+            default -> forceKneel(world, player, strength);
         }
     }
 
     // ---------------------------------------------------------------- 皮
 
     /** 贴面：失明 + 缓慢，皮替你挡一下 */
-    private static void faceWrap(ServerWorld world, ServerPlayerEntity player) {
-        LivingEntity target = nearest(world, player, 8.0D);
+    private static void faceWrap(ServerWorld world, ServerPlayerEntity player, float strength) {
+        LivingEntity target = nearest(world, player, 8.0D * strength);
         if (target == null) {
             player.sendMessage(Text.literal("§7没有可以贴上去的脸。"), true);
             return;
         }
-        target.addStatusEffect(new StatusEffectInstance(StatusEffects.BLINDNESS, 100, 0, false, false, false));
-        target.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 80, 1, false, false, false));
+        target.addStatusEffect(new StatusEffectInstance(StatusEffects.BLINDNESS, Math.round(100 * strength), 0, false, false, false));
+        target.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, Math.round(80 * strength), 1, false, false, false));
         if (target instanceof ServerPlayerEntity targetPlayer) {
-            PlayerEvents.handleSpiritDamage(targetPlayer, 40.0F, 40.0F,
+            PlayerEvents.handleSpiritDamage(targetPlayer, 40.0F * strength, 40.0F * strength,
                     ModDamageSources.ghost(world));
         } else {
-            target.damage(ModDamageSources.ghost(world), 6.0F);
+            target.damage(ModDamageSources.ghost(world), 6.0F * strength);
         }
         // 皮替你挡
-        player.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 60, 1, false, false, true));
+        player.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, Math.round(60 * strength), 1, false, false, true));
         player.sendMessage(Text.literal("§d你的皮贴在了它脸上。"), true);
     }
 
     /** 裹：自保 */
-    private static void selfWrap(ServerWorld world, ServerPlayerEntity player) {
-        player.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 160, 2, false, false, true));
-        player.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 160, 0, false, false, false));
+    private static void selfWrap(ServerPlayerEntity player, float strength) {
+        int duration = Math.round(160 * strength);
+        player.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, duration, 2, false, false, true));
+        player.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, duration, 0, false, false, false));
         player.removeStatusEffect(StatusEffects.POISON);
         player.removeStatusEffect(StatusEffects.WITHER);
         player.extinguish();
@@ -125,23 +131,24 @@ public final class PetSkillPacket {
     // ---------------------------------------------------------------- 骨
 
     /** 立骨：脚下骨刺 */
-    private static void boneSpike(ServerWorld world, ServerPlayerEntity player) {
-        Box area = player.getBoundingBox().expand(5.0D);
+    private static void boneSpike(ServerWorld world, ServerPlayerEntity player, float strength) {
+        double radius = 5.0D * strength;
+        Box area = player.getBoundingBox().expand(radius);
         int hit = 0;
         for (LivingEntity entity : world.getEntitiesByClass(LivingEntity.class, area,
                 e -> e != player && e.isAlive() && !(e instanceof HostileEntity && !isHostileTarget(e)))) {
-            if (entity.squaredDistanceTo(player) > 25.0D) {
+            if (entity.squaredDistanceTo(player) > radius * radius) {
                 continue;
             }
             if (entity instanceof ServerPlayerEntity targetPlayer) {
-                PlayerEvents.handleSpiritDamage(targetPlayer, 60.0F, 60.0F,
+                PlayerEvents.handleSpiritDamage(targetPlayer, 60.0F * strength, 60.0F * strength,
                         ModDamageSources.ghost(world));
             } else {
-                entity.damage(ModDamageSources.ghost(world), 8.0F);
+                entity.damage(ModDamageSources.ghost(world), 8.0F * strength);
             }
-            entity.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 60, 2, false, false, false));
-            if (entity.getHealth() / entity.getMaxHealth() < 0.3F) {
-                entity.addStatusEffect(new StatusEffectInstance(StatusEffects.WEAKNESS, 120, 2, false, false, false));
+            entity.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, Math.round(60 * strength), 2, false, false, false));
+            if (entity.getHealth() / entity.getMaxHealth() < 0.3F * strength) {
+                entity.addStatusEffect(new StatusEffectInstance(StatusEffects.WEAKNESS, Math.round(120 * strength), 2, false, false, false));
             }
             hit++;
         }
@@ -151,20 +158,21 @@ public final class PetSkillPacket {
     }
 
     /** 跪：站不起来 */
-    private static void forceKneel(ServerWorld world, ServerPlayerEntity player) {
-        Box area = player.getBoundingBox().expand(7.0D);
+    private static void forceKneel(ServerWorld world, ServerPlayerEntity player, float strength) {
+        Box area = player.getBoundingBox().expand(7.0D * strength);
+        int duration = Math.round(40 * strength);
         int hit = 0;
         for (LivingEntity entity : world.getEntitiesByClass(LivingEntity.class, area,
                 e -> e != player && e.isAlive())) {
             if (entity instanceof ServerPlayerEntity targetPlayer) {
-                PlayerEvents.handleSpiritDamage(targetPlayer, 30.0F, 30.0F,
+                PlayerEvents.handleSpiritDamage(targetPlayer, 30.0F * strength, 30.0F * strength,
                         ModDamageSources.ghost(world));
                 targetPlayer.addStatusEffect(new StatusEffectInstance(
-                        StatusEffects.SLOWNESS, 40, 255, false, false, false));
-                UnionFxPacket.send(targetPlayer, UnionFxPacket.SEATED, 40);
+                        StatusEffects.SLOWNESS, duration, 255, false, false, false));
+                UnionFxPacket.send(targetPlayer, UnionFxPacket.SEATED, duration);
             } else {
                 entity.addStatusEffect(new StatusEffectInstance(
-                        StatusEffects.SLOWNESS, 40, 6, false, false, false));
+                        StatusEffects.SLOWNESS, duration, 6, false, false, false));
             }
             hit++;
         }

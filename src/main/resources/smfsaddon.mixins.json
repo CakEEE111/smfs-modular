@@ -5,17 +5,31 @@
   "compatibilityLevel": "JAVA_17",
   "mixins": [
     "GhostEntityModuleMixin",
+    "GhostDeathHandlerFragmentMixin",
     "SmfsInitializerMixin",
     "ItemStackUseMixin",
     "ServerPlayerInteractionMixin",
     "PlayerDamageMixin",
     "PlayerEventsGhostMixin",
     "GhostDomainManagerSkillMixin",
+    "GoldenContainerFragmentMixin",
+    "FragmentTamingMixin",
+    "FragmentSlotAttributesMixin",
+    "FragmentSkillMixin",
+    "FragmentPassiveSkillMixin",
+    "TamedFragmentItemMixin",
     "ScapegoatLevelMixin",
-    "TameableItemAPISlotsMixin"
+    "TameableItemAPISlotsMixin",
+    "GhostLimbStateMixin",
+    "GhostDreamLimbStateMixin",
+    "GhostSlaveLimbStateMixin",
+    "SpearMediumAttackMixin",
+    "SpearMediumAttackInvoker",
+    "WishSpearRemoteAttackMixin"
   ],
   "client": [
     "CreateWorldScreenMixin",
+    "ClientSpiritCacheMixin",
     "PlayerSsjHairMixin",
     "GhostControlScreenMixin",
     "ItemTooltipMixin",
@@ -25,7 +39,11 @@
     "CameraLockMixin",
     "CameraAccessor",
     "CeremonyInputLockMixin",
-    "CeremonyInteractLockMixin"
+    "CeremonyInteractLockMixin",
+    "GhostLimbRendererMixin",
+    "BipedGhostLimbRendererMixin",
+    "GhostSliceCuboidMixin",
+    "GhostSliceModelPartMixin"
   ],
   "injectors": {
     "defaultRequire": 1

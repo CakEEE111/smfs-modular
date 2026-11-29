@@ -1,12 +1,18 @@
 package com.example.smfsaddon.mixin;
 
 import com.example.smfsaddon.skill.FusedGhostIndex;
+import com.xie.smfs.api.IPlayerData;
 import com.xie.smfs.common.events.PlayerEvents;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.nbt.NbtCompound;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.Map;
 
 /**
  * 让「手上拿着融合了某只鬼的物品」等同于「驾驭了那只鬼」。
@@ -20,6 +26,31 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(PlayerEvents.class)
 public abstract class PlayerEventsGhostMixin {
+
+    @Shadow(remap = false)
+    private static NbtCompound createDefaultSpiritData() {
+        throw new AssertionError();
+    }
+
+    @Inject(method = "getCachedData", at = @At("HEAD"), cancellable = true, remap = false)
+    private static void smfsaddon$readClientSnapshot(PlayerEntity player, CallbackInfoReturnable<NbtCompound> callback) {
+        if (!player.getWorld().isClient() || !(player instanceof IPlayerData data)) return;
+        NbtCompound snapshot = data.getSpiritData();
+        if (!snapshot.contains("GhostSlots")) {
+            NbtCompound defaults = createDefaultSpiritData();
+            for (String key : defaults.getKeys()) {
+                if (!snapshot.contains(key)) snapshot.put(key, defaults.get(key));
+            }
+        }
+        callback.setReturnValue(snapshot);
+    }
+
+    @Redirect(method = "syncAttributesFromNbt", at = @At(value = "INVOKE",
+            target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"), remap = false)
+    private static Object smfsaddon$keepSyncOnItsSide(Map<Object, Object> cache, Object key, Object value,
+                                                      PlayerEntity player) {
+        return player.getWorld().isClient() ? null : cache.put(key, value);
+    }
 
     @Inject(method = "hasGhostType", at = @At("RETURN"), cancellable = true, remap = false)
     private static void smfsaddon$fusedCountsAsOwned(PlayerEntity player, String ghostType,

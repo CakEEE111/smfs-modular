@@ -1,5 +1,7 @@
 package com.example.smfsaddon.fusion;
 
+import com.example.smfsaddon.dismember.FragmentContainment;
+
 import com.example.smfsaddon.ghost.module.GhostModule;
 import com.example.smfsaddon.ghost.module.GhostModuleRegistry;
 import com.xie.smfs.item.BaseGhostEyeItem;
@@ -234,7 +236,8 @@ public class GhostFusionScreenHandler extends ScreenHandler {
 
     private Identifier resolveGhostEntityType() {
         ItemStack ghost = ghostSlot.getStack(0);
-        if (!(ghost.getItem() instanceof BaseGhostEyeItem eye)) {
+        if (!(ghost.getItem() instanceof BaseGhostEyeItem eye)
+                || FragmentContainment.percent(ghost) < 100) {
             return null;
         }
         return GhostGrafting.entityTypeOf(eye.getGhostType());

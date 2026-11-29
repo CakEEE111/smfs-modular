@@ -2,16 +2,21 @@ package com.example.smfsaddon.mixin;
 
 import com.example.smfsaddon.assembly.GhostAssembly;
 import com.example.smfsaddon.assembly.GhostVariant;
-import com.example.smfsaddon.ghost.module.AttackVerdict;
+import com.example.smfsaddon.dismember.FragmentAbilities;
+import com.example.smfsaddon.entity.GhostFragmentEntity;
 import com.example.smfsaddon.ghost.module.GhostModuleContainer;
 import com.example.smfsaddon.ghost.module.GhostModuleDispatcher;
 import com.example.smfsaddon.ghost.module.LingyiHost;
 import com.example.smfsaddon.ghost.module.host.GhostEntityHost;
 import com.example.smfsaddon.ghost.module.host.HostCapability;
 import com.example.smfsaddon.ghost.module.host.TickHost;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.xie.smfs.entity.GhostEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.mob.PathAwareEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
@@ -51,7 +56,30 @@ import java.util.Optional;
  * 这样不必修改本体源码，也就不会产生需要同步维护的分支。
  */
 @Mixin(GhostEntity.class)
-public abstract class GhostEntityModuleMixin implements LingyiHost, GhostEntityHost, TickHost {
+public abstract class GhostEntityModuleMixin extends PathAwareEntity implements LingyiHost, GhostEntityHost, TickHost {
+
+    protected GhostEntityModuleMixin(EntityType<? extends PathAwareEntity> type, World world) {
+        super(type, world);
+    }
+
+    @Inject(method = "tick", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/entity/mob/PathAwareEntity;tick()V", shift = At.Shift.AFTER), cancellable = true)
+    private void smfsaddon$skipWholeGhostBehavior(CallbackInfo callback) {
+        if ((Object) this instanceof GhostFragmentEntity) callback.cancel();
+    }
+
+    @Inject(method = "damage", at = @At("HEAD"), cancellable = true)
+    private void smfsaddon$keepSummonDamage(DamageSource source, float amount, CallbackInfoReturnable<Boolean> callback) {
+        if ((Object) this instanceof GhostFragmentEntity fragment && fragment.getMaxSpiritualStrength() <= 0) {
+            callback.setReturnValue(super.damage(source, amount));
+        }
+    }
+
+    @WrapOperation(method = "damage", at = @At(value = "INVOKE", remap = false,
+            target = "Lcom/xie/smfs/common/events/PlayerEvents;getSpiritAttributes"))
+    private NbtCompound smfsaddon$scaleFragmentFistAgainstGhost(PlayerEntity player, Operation<NbtCompound> original) {
+        return FragmentAbilities.scaleFistAttributes(player, original.call(player));
+    }
 
     /**
      * 延迟初始化，避免向目标类构造器注入字段初始化代码。
@@ -133,7 +161,7 @@ public abstract class GhostEntityModuleMixin implements LingyiHost, GhostEntityH
     @Inject(method = "tick", at = @At("HEAD"))
     private void smfsaddon$tickModules(CallbackInfo callbackInfo) {
         GhostEntity self = (GhostEntity) (Object) this;
-        if (self.getWorld().isClient()) {
+        if (self.getWorld().isClient() || self instanceof GhostFragmentEntity) {
             return;
         }
 
@@ -208,7 +236,7 @@ public abstract class GhostEntityModuleMixin implements LingyiHost, GhostEntityH
     private void smfsaddon$dispatchDamaged(DamageSource source, float amount,
                                            CallbackInfoReturnable<Boolean> callbackInfo) {
         GhostEntity self = (GhostEntity) (Object) this;
-        if (self.getWorld().isClient()) {
+        if (self.getWorld().isClient() || self instanceof GhostFragmentEntity) {
             return;
         }
         GhostModuleDispatcher.damaged((LingyiHost) (Object) this, source, amount);
@@ -234,14 +262,6 @@ public abstract class GhostEntityModuleMixin implements LingyiHost, GhostEntityH
             )
     )
     private static boolean smfsaddon$resolveKillingRule(GhostEntity entity, PlayerEntity player) {
-        AttackVerdict verdict = GhostModuleDispatcher.attackVerdict(
-                (LingyiHost) (Object) entity, player);
-        if (verdict == AttackVerdict.ALLOW) {
-            return true;
-        }
-        if (verdict == AttackVerdict.DENY) {
-            return false;
-        }
-        return entity.shouldAttackPlayer(player);
+        return GhostModuleDispatcher.matchesKillingRule(entity, player);
     }
 }

@@ -328,6 +328,7 @@ public final class GhostRuleCrossing {
                 UNAVAILABLE.add(typeId);
                 return false;
             }
+            ghostShadow.attackCooldown = 0;
             SHADOWS.put(typeId, ghostShadow);
             shadow = ghostShadow;
         }

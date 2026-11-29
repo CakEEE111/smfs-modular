@@ -1,8 +1,11 @@
 package com.example.smfsaddon.command;
 
+import com.example.smfsaddon.entity.GhostFragmentEntity;
+import com.example.smfsaddon.dismember.FragmentRuleModules;
 import com.example.smfsaddon.ghost.module.GhostCombo;
 import com.example.smfsaddon.ghost.module.GhostComboRegistry;
 import com.example.smfsaddon.ghost.module.GhostModule;
+import com.example.smfsaddon.ghost.module.GhostModuleContainer;
 import com.example.smfsaddon.ghost.module.GhostModuleData;
 import com.example.smfsaddon.ghost.module.GhostModuleRegistry;
 import com.example.smfsaddon.ghost.module.GhostModules;
@@ -15,6 +18,7 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.command.argument.IdentifierArgumentType;
 import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -535,14 +539,21 @@ public final class GhostModulesCommand {
             return 0;
         }
         ServerPlayerEntity player = source.getPlayer();
-        Identifier typeId = net.minecraft.registry.Registries.ENTITY_TYPE.getId(ghost.getType());
+        Identifier typeId = Registries.ENTITY_TYPE.getId(ghost.getType());
 
-        List<GhostModuleData> all = List.copyOf(GhostModules.of(ghost).modules().all());
+        GhostFragmentEntity fragment = ghost instanceof GhostFragmentEntity piece ? piece : null;
+        GhostModuleContainer modules = GhostModules.of(ghost).modules();
+        if (fragment != null) {
+            modules = new GhostModuleContainer();
+            modules.readNbt(fragment.ruleSnapshot().getCompound("Modules"));
+        }
+        List<GhostModuleData> all = List.copyOf(modules.all());
 
         int ruleTotal = 0;
         int disabled = 0;
         java.util.Map<Identifier, Integer> groups = new java.util.LinkedHashMap<>();
         java.util.List<String> lines = new java.util.ArrayList<>();
+        boolean rulesEnabled = fragment == null || fragment.inheritedKillingRulesEnabled();
 
         for (GhostModuleData data : all) {
             GhostModule module = GhostModuleRegistry.get(data.moduleId());
@@ -553,7 +564,7 @@ public final class GhostModulesCommand {
             int enabled = 0;
             for (GhostRule rule : module.rules()) {
                 ruleTotal++;
-                if (!GhostRuleTuning.isEnabled(rule.id())) {
+                if (!rulesEnabled || !GhostRuleTuning.isEnabled(rule.id())) {
                     disabled++;
                     continue;
                 }
@@ -568,16 +579,44 @@ public final class GhostModulesCommand {
                     ? "（停用 " + (module.rules().size() - enabled) + "）" : ""));
         }
 
+        if (fragment != null) {
+            String origin = fragment.appearance().getString("Type");
+            var sourceRules = FragmentRuleModules.forSource(origin);
+            String activeStatus = fragment.canUseInheritedRules() ? "启用" : "暂未活动";
+            for (var rule : sourceRules) {
+                ruleTotal++;
+                boolean enabled = rulesEnabled && rule.enabled();
+                if (!enabled) disabled++;
+                lines.add("  §7· §e" + rule.name() + " §8（" + (enabled ? activeStatus : "停用") + "）");
+            }
+            if (sourceRules.isEmpty() && !"smfs:ghost_merchant".equals(origin) && !"smfsaddon:pijiagu_hall".equals(origin)
+                    && fragment.hasNativeKillingPredicate()) {
+                ruleTotal++;
+                if (!rulesEnabled) disabled++;
+                lines.add("  §7· §e本体杀人判定 §8（" + (rulesEnabled ? activeStatus : "停用") + "）");
+            }
+        }
+
         source.sendFeedback(() -> Text.literal("§8=== 厉鬼质量检测 ==="), false);
         double distance = player == null ? 0.0D : Math.sqrt(player.squaredDistanceTo(ghost));
         // 实体名对本体鬼来说都是一句通用话（"未知规则的厉鬼"），
         // 真正能区分的是注册表 id → 中文名
-        String display = typeId == null
-                ? ghost.getName().getString()
-                : com.example.smfsaddon.item.GhostNames.of(typeId.getPath());
-        String head = "§f" + display + " §8(" + typeId + ")"
-                + (player == null ? "" : String.format("  距离 %.1f", distance));
-        source.sendFeedback(() -> Text.literal(head), false);
+        var head = Text.literal("§f");
+        if (fragment != null) {
+            Identifier origin = Identifier.tryParse(fragment.appearance().getString("Type"));
+            head.append(fragment.getName());
+            if (origin != null) {
+                head.append(Text.literal(" ← "));
+                Registries.ENTITY_TYPE.getOrEmpty(origin).ifPresent(type -> {
+                    head.append(type.getName()).append(Text.literal(" "));
+                });
+                head.append(Text.literal("§8[" + origin + "]"));
+            }
+        } else {
+            head.append(typeId == null ? ghost.getName() : Text.literal(com.example.smfsaddon.item.GhostNames.of(typeId.getPath())));
+        }
+        head.append(Text.literal(" §8(" + typeId + ")" + (player == null ? "" : String.format("  距离 %.1f", distance))));
+        source.sendFeedback(() -> head, false);
         String summary = "§f模块 " + all.size()
                 + " §8/ §f规则 " + ruleTotal
                 + " §8（启用 " + (ruleTotal - disabled) + "，停用 " + disabled + "）";
@@ -589,12 +628,12 @@ public final class GhostModulesCommand {
         // ===== 诊断 =====
         source.sendFeedback(() -> Text.literal("§8— 诊断 —"), false);
 
-        GhostModuleData nativeData = GhostModules.of(ghost).modules()
-                .get(com.example.smfsaddon.ghost.module.impl.NativeGhostRuleModule.ID);
+        GhostModuleData nativeData = modules.get(com.example.smfsaddon.ghost.module.impl.NativeGhostRuleModule.ID);
         if (nativeData == null) {
             // 只有 3 只鬼有装配表，所以这是常态而不是异常 —— 别标成警告
             source.sendFeedback(() -> Text.literal(
-                    "  §7· 未装配源规律 §8（按本体自己的逻辑判定，交错照常生效）"), false);
+                    fragment == null ? "  §7· 未装配源规律 §8（按本体自己的逻辑判定，交错照常生效）"
+                            : "  §7· 拼图沿用上方列出的来源规律"), false);
         } else {
             var bound = com.example.smfsaddon.ghost.module.impl.NativeGhostRuleModule
                     .boundTypes(nativeData);
@@ -602,8 +641,7 @@ public final class GhostModulesCommand {
                     "  §a✓ 本源规律绑定 " + bound.size() + " 只 §8" + bound), false);
         }
 
-        GhostModuleData crossingData = GhostModules.of(ghost).modules()
-                .get(com.example.smfsaddon.ghost.module.impl.CrossingModule.ID);
+        GhostModuleData crossingData = modules.get(com.example.smfsaddon.ghost.module.impl.CrossingModule.ID);
         if (crossingData == null) {
             source.sendFeedback(() -> Text.literal(
                     "  §7· 无交错（和平难度，或这只鬼在交错功能前就已生成）"), false);
@@ -619,6 +657,8 @@ public final class GhostModulesCommand {
                 String line;
                 if (cannotBuild) {
                     line = "    §8· §c" + name + " §8(" + borrowed.getPath() + ") 造不出影子，恒为假";
+                } else if (fragment != null) {
+                    line = "    §8· §7" + name + " §8（继承自来源厉鬼）";
                 } else if (stat == null) {
                     line = "    §8· §7" + name + " §8(" + borrowed.getPath() + ") 本鬼还没问过";
                 } else {
@@ -651,7 +691,7 @@ public final class GhostModulesCommand {
             source.sendFeedback(() -> Text.literal(
                     "  §e⚠ 有 " + conflict + " 组互斥规则同时启用 §8（高优先级会压过低优先级）"), false);
         }
-        if (ruleTotal == 0) {
+        if (ruleTotal == 0 && fragment == null) {
             source.sendFeedback(() -> Text.literal(
                     "  §e⚠ 一条规则都没有 §8：这只鬼完全按本体硬编码逻辑行动"), false);
         }
@@ -734,7 +774,17 @@ public final class GhostModulesCommand {
         source.sendFeedback(() -> Text.literal("最近鬼身上的规则："), false);
 
         boolean any = false;
-        for (GhostModuleData data : List.copyOf(GhostModules.of(ghost).modules().all())) {
+        GhostModuleContainer modules = GhostModules.of(ghost).modules();
+        if (ghost instanceof GhostFragmentEntity fragment) {
+            modules = new GhostModuleContainer();
+            modules.readNbt(fragment.ruleSnapshot().getCompound("Modules"));
+            for (var rule : FragmentRuleModules.forSource(fragment.appearance().getString("Type"))) {
+                any = true;
+                String line = "  - " + rule.id() + "  " + rule.name() + (rule.enabled() ? "" : "  [已停用]");
+                source.sendFeedback(() -> Text.literal(line), false);
+            }
+        }
+        for (GhostModuleData data : List.copyOf(modules.all())) {
             GhostModule module = GhostModuleRegistry.get(data.moduleId());
             if (module == null) {
                 continue;
