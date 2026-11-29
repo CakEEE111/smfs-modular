@@ -1,8 +1,10 @@
 package com.example.smfsaddon.mixin;
 
+import com.example.smfsaddon.dismember.FragmentAbilities;
 import com.example.smfsaddon.skill.FusedGhostIndex;
 import com.xie.smfs.common.events.PlayerEvents;
 import com.xie.smfs.item.ScapegoatGhostItem;
+import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -31,6 +33,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(ScapegoatGhostItem.class)
 public abstract class ScapegoatLevelMixin {
+
+    @Inject(method = "handleScapegoatPassiveSkill", at = @At("HEAD"), cancellable = true, remap = false)
+    private static void smfsaddon$limitFragmentTransfer(PlayerEntity player, DamageSource source, float damage,
+                                                        CallbackInfoReturnable<Boolean> callback) {
+        float ratio = FragmentAbilities.fraction(player, "scapegoat_ghost");
+        if (ratio == 1.0F || player.getHealth() > damage) return;
+        long tick = player.getWorld().getTime() + player.getUuid().getLeastSignificantBits();
+        if (Math.floorMod(tick * 47, 100) >= Math.round(ratio * 100)) callback.setReturnValue(false);
+    }
 
     @Inject(method = "getScapegoatGhostLevel", at = @At("RETURN"), cancellable = true, remap = false)
     private static void smfsaddon$maxOwnedRevivalLevel(PlayerEntity player,

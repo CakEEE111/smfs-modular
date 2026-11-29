@@ -22,7 +22,7 @@ import java.util.List;
  */
 public final class UnionDomain {
 
-    private record Active(java.util.UUID owner, ServerWorld world, long endTick, int nextPulse) {
+    private record Active(java.util.UUID owner, ServerWorld world, long endTick, int nextPulse, float strength) {
     }
 
     private static final List<Active> ACTIVE = new ArrayList<>();
@@ -34,12 +34,12 @@ public final class UnionDomain {
     private UnionDomain() {
     }
 
-    public static void start(ServerPlayerEntity player) {
+    public static void start(ServerPlayerEntity player, float strength) {
         ACTIVE.removeIf(active -> active.owner().equals(player.getUuid()));
         ACTIVE.add(new Active(player.getUuid(),
                 (ServerWorld) player.getWorld(),
-                player.getWorld().getTime() + DURATION,
-                (int) player.getWorld().getTime()));
+                player.getWorld().getTime() + Math.round(DURATION * strength),
+                (int) player.getWorld().getTime(), strength));
     }
 
     public static void tick(MinecraftServer server) {
@@ -59,13 +59,14 @@ public final class UnionDomain {
                 continue;
             }
             ACTIVE.set(ACTIVE.indexOf(active), new Active(active.owner(), active.world(),
-                    active.endTick(), (int) now + PULSE));
+                    active.endTick(), (int) now + PULSE, active.strength()));
 
             Vec3d center = owner.getPos();
-            Box area = new Box(center, center).expand(RADIUS);
+            double radius = RADIUS * active.strength();
+            Box area = new Box(center, center).expand(radius);
             for (LivingEntity target : active.world().getEntitiesByClass(LivingEntity.class, area,
                     e -> e != owner && e.isAlive())) {
-                com.example.smfsaddon.combat.SpiritStrike.deal(owner, target, PULSE_DAMAGE);
+                com.example.smfsaddon.combat.SpiritStrike.deal(owner, target, PULSE_DAMAGE, active.strength());
                 active.world().spawnParticles(ParticleTypes.SOUL,
                         target.getX(), target.getBodyY(0.5), target.getZ(), 6, 0.3, 0.4, 0.3, 0.01);
                 if (target.isDead()) {
@@ -73,10 +74,10 @@ public final class UnionDomain {
                 }
                 // 被礼压住的人走不快、也举不起手
                 target.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
-                        net.minecraft.entity.effect.StatusEffects.SLOWNESS, 40, 3, false, false, false));
+                        net.minecraft.entity.effect.StatusEffects.SLOWNESS, Math.round(40 * active.strength()), 3, false, false, false));
             }
             active.world().spawnParticles(ParticleTypes.END_ROD,
-                    center.x, owner.getBodyY(0.2), center.z, 12, RADIUS * 0.5, 0.2, RADIUS * 0.5, 0.02);
+                    center.x, owner.getBodyY(0.2), center.z, 12, radius * 0.5, 0.2, radius * 0.5, 0.02);
         }
     }
 }

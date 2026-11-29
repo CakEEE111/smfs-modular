@@ -1,8 +1,10 @@
 package com.example.smfsaddon;
 
 import com.example.smfsaddon.effect.SuperSaiyanEffect;
+import com.example.smfsaddon.entity.GhostFragmentEntity;
 import com.example.smfsaddon.entity.KakarotGhostEntity;
 import com.example.smfsaddon.item.KakarotGhostItem;
+import com.example.smfsaddon.item.TamedFragmentItem;
 import com.example.smfsaddon.manager.KakarotMeleeHandler;
 import com.example.smfsaddon.network.KakarotKamehamehaPacket;
 import com.example.smfsaddon.network.KakarotTransformPacket;
@@ -13,6 +15,8 @@ import com.xie.smfs.common.events.PlayerEvents;
 import com.xie.smfs.entity.GhostEntity;
 import com.xie.smfs.util.GhostUtils;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.gamerule.v1.GameRuleFactory;
+import net.fabricmc.fabric.api.gamerule.v1.GameRuleRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.entity.EntityDimensions;
@@ -24,6 +28,7 @@ import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.Identifier;
+import net.minecraft.world.GameRules;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -47,6 +52,9 @@ public class SmfsAddon implements ModInitializer {
     private static boolean pendingContentRegistration = false;
 
     public static EntityType<KakarotGhostEntity> KAKAROT_GHOST;
+    public static EntityType<GhostFragmentEntity> GHOST_FRAGMENT;
+    public static GameRules.Key<GameRules.IntRule> GHOST_FRAGMENT_REJOIN_SECONDS;
+    public static Item TAMED_FRAGMENT;
     public static Item KAKAROT_GHOST_ITEM;
     /** 皮嫁骨·礼成体的驾驭容器 */
     public static Item PIJIAGU_UNION_ITEM;
@@ -79,6 +87,14 @@ public class SmfsAddon implements ModInitializer {
     @Override
     public void onInitialize() {
         INSTANCE = this;
+        GHOST_FRAGMENT_REJOIN_SECONDS = GameRuleRegistry.register("ghostFragmentRejoinSeconds", GameRules.Category.MOBS,
+                GameRuleFactory.createIntRule(300, 0));
+        GHOST_FRAGMENT = Registry.register(Registries.ENTITY_TYPE, new Identifier(MOD_ID, "ghost_fragment"),
+                EntityType.Builder.create(GhostFragmentEntity::new, net.minecraft.entity.SpawnGroup.MISC)
+                        .setDimensions(0.6f, 0.7f).maxTrackingRange(8).trackingTickInterval(1).build("smfsaddon:ghost_fragment"));
+        FabricDefaultAttributeRegistry.register(GHOST_FRAGMENT, GhostFragmentEntity.createFragmentAttributes());
+        TAMED_FRAGMENT = Registry.register(Registries.ITEM, new Identifier(MOD_ID, TamedFragmentItem.TYPE),
+                new TamedFragmentItem(new Item.Settings().maxCount(1)));
 
         // 配置最先读：后面所有旋钮（交错条数、融合比例、复苏概率）都从这里取。
         // 读不到文件就用默认值并且立刻写一份出来，玩家至少知道该改哪个文件。

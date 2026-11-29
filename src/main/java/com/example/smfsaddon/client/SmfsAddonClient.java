@@ -51,6 +51,8 @@ public class SmfsAddonClient implements ClientModInitializer {
         registerKeyBindings();
         registerFusionScreen();
         registerOwnSkillChannels();
+        net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(
+                SmfsAddon.GHOST_FRAGMENT, GhostFragmentRenderer::new);
 
         net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(
                 com.example.smfsaddon.block.HallBlocks.HALL_DRAPE,

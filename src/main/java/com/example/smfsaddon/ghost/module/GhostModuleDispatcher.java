@@ -260,6 +260,14 @@ public final class GhostModuleDispatcher {
         return event.verdict();
     }
 
+    public static boolean matchesKillingRule(GhostEntity ghost, PlayerEntity player) {
+        return switch (attackVerdict((LingyiHost) ghost, player)) {
+            case ALLOW -> true;
+            case DENY -> false;
+            case ABSTAIN -> ghost.shouldAttackPlayer(player);
+        };
+    }
+
     /**
      * 释放指定模块的指定能力。
      *

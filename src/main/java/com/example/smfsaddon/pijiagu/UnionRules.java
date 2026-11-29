@@ -6,6 +6,8 @@ import com.xie.smfs.common.events.PlayerEvents;
 import com.xie.smfs.damage.ModDamageSources;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
@@ -33,7 +35,7 @@ import java.util.UUID;
  */
 public final class UnionRules {
 
-    private static final double BACK_TURN_RANGE = 24.0D;
+    public static final double RANGE = 24.0D;
     /** 背对多久算失礼（tick） */
     private static final int BACK_TURN_LIMIT = 60;
     /** 空手多久开始扣（tick） */
@@ -57,42 +59,50 @@ public final class UnionRules {
                 continue;
             }
             double distance = player.distanceTo(union);
-            if (distance > BACK_TURN_RANGE) {
+            if (distance > RANGE) {
                 BACK_TURN.remove(player.getUuid());
                 continue;
             }
 
             // ── 规律一：不可背对
-            Vec3d toUnion = union.getPos().subtract(player.getPos()).normalize();
-            Vec3d look = player.getRotationVec(1.0F);
-            if (look.dotProduct(toUnion) < -0.35D) {
-                int ticks = BACK_TURN.merge(player.getUuid(), 10, Integer::sum);
-                if (ticks >= BACK_TURN_LIMIT) {
-                    BACK_TURN.put(player.getUuid(), 0);
-                    punish(union, world, player, "§7你在它面前转过身去。",
-                            "§c『背对新人的来客，是在告辞。』");
-                }
-            } else {
-                BACK_TURN.remove(player.getUuid());
+            if (turnedAway(union, player, BACK_TURN)) {
+                punish(union, world, player, "§7你在它面前转过身去。",
+                        "§c『背对新人的来客，是在告辞。』");
             }
 
             // ── 规律二：不可空手
-            boolean emptyHanded = player.getMainHandStack().isEmpty()
-                    && player.getOffHandStack().isEmpty();
-            if (emptyHanded && now % EMPTY_HAND_INTERVAL == 0) {
+            if (emptyHanded(player, now)) {
                 PlayerEvents.handleSpiritDamage(player, 40.0F, 40.0F,
                         ModDamageSources.ghost(world));
                 hint(player, now, "§7你空着手来。", "§c『赴宴不带礼，是把席面当什么了。』");
             }
 
             // ── 规律三：不可越过供桌（席面中心往后 7 格就是新人位）
-            double behind = player.getZ() - union.getZ();
-            if (Math.abs(player.getX() - union.getX()) < 12.0D
-                    && behind < -ALTAR_ZONE && behind > -ALTAR_ZONE * 2) {
+            if (beyondAltar(union, player)) {
                 punish(union, world, player, "§7你越过了供桌。",
                         "§c『供桌之后是新人的位置，不是来客的。』");
             }
         }
+    }
+
+    public static boolean turnedAway(LivingEntity host, PlayerEntity player, Map<UUID, Integer> backTurn) {
+        Vec3d toHost = host.getPos().subtract(player.getPos()).normalize();
+        if (player.getRotationVec(1.0F).dotProduct(toHost) >= -0.35D) {
+            backTurn.remove(player.getUuid());
+            return false;
+        }
+        if (backTurn.merge(player.getUuid(), 10, Integer::sum) < BACK_TURN_LIMIT) return false;
+        backTurn.remove(player.getUuid());
+        return true;
+    }
+
+    public static boolean emptyHanded(PlayerEntity player, long now) {
+        return now % EMPTY_HAND_INTERVAL == 0 && player.getMainHandStack().isEmpty() && player.getOffHandStack().isEmpty();
+    }
+
+    public static boolean beyondAltar(LivingEntity host, PlayerEntity player) {
+        double behind = player.getZ() - host.getZ();
+        return Math.abs(player.getX() - host.getX()) < 12.0D && behind < -ALTAR_ZONE && behind > -ALTAR_ZONE * 2;
     }
 
     /** 席间动手：礼废了 */

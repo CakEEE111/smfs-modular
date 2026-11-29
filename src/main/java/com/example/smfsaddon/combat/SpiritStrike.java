@@ -32,13 +32,17 @@ public final class SpiritStrike {
     }
 
     public static float deal(ServerPlayerEntity player, LivingEntity target, float base) {
+        return deal(player, target, base, 1.0F);
+    }
+
+    public static float deal(ServerPlayerEntity player, LivingEntity target, float base, float strength) {
         int level = 1;
         try {
             level = Math.max(1, MainGhostManager.getMainGhostLevel(player));
         } catch (Throwable ignored) {
             // 拿不到等级就按 1 级算
         }
-        float levelMultiplier = 1.0f + (level - 1) * LEVEL_STEP;
+        float levelMultiplier = (1.0f + (level - 1) * LEVEL_STEP) * strength;
 
         float spirit;
         try {
@@ -50,7 +54,7 @@ public final class SpiritStrike {
         float amount = (base + Math.max(0.0f, spirit) * SPIRIT_SCALE) * levelMultiplier;
 
         boolean isGhost = target instanceof GhostEntity;
-        boolean scaled = isGhost && levelMultiplier > 1.001f;
+        boolean scaled = isGhost && Math.abs(levelMultiplier - 1.0F) > 0.001F;
         double original = 0.0;
 
         if (scaled) {
