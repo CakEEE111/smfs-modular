@@ -43,7 +43,7 @@ final class FragmentWindRule implements FragmentRuleModule {
                     player.addStatusEffect(new StatusEffectInstance(ModEffects.CYAN_GHOST_DOMAIN_TARGET, 25, 0, false, false), fragment);
                     Vec3d offset = player.getPos().subtract(fragment.getPos());
                     Vec3d lateral = new Vec3d(-offset.z, 0, offset.x).normalize();
-                    double strength = fragment.percent() / 100.0;
+                    double strength = fragment.fraction();
                     player.addVelocity(lateral.x * strength * 0.23, offset.y < 6 ? strength * 0.09 : 0, lateral.z * strength * 0.23);
                     player.velocityModified = true;
                     long hitAt = exposed.computeIfAbsent(player.getUuid(), id -> now + 60);

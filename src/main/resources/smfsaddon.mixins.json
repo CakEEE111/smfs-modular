@@ -5,7 +5,10 @@
   "compatibilityLevel": "JAVA_17",
   "mixins": [
     "GhostEntityModuleMixin",
+    "GhostAttackInvoker",
+    "GhostMasterFragmentAccessor",
     "GhostDeathHandlerFragmentMixin",
+    "PijiaguSpawnManagerMixin",
     "SmfsInitializerMixin",
     "ItemStackUseMixin",
     "ServerPlayerInteractionMixin",
@@ -24,10 +27,13 @@
     "GhostDreamLimbStateMixin",
     "GhostSlaveLimbStateMixin",
     "SpearMediumAttackMixin",
+    "SpearFootprintWeaponMixin",
     "SpearMediumAttackInvoker",
     "WishSpearRemoteAttackMixin"
   ],
   "client": [
+    "GoldenContainerHeldModelMixin",
+    "SpearConfigScreenMixin",
     "CreateWorldScreenMixin",
     "ClientSpiritCacheMixin",
     "PlayerSsjHairMixin",

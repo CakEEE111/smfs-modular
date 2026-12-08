@@ -95,6 +95,12 @@ public final class NativeGhostRuleModule implements SpatialModule {
         }
     }
 
+    public static void setBoundTypes(GhostModuleData data, List<String> types) {
+        data.custom().remove(KEY_TYPE);
+        data.custom().putString(KEY_TYPES, String.join(",", types));
+        data.markChanged();
+    }
+
     /**
      * 物品上绑定的全部鬼类型。
      */

@@ -107,8 +107,13 @@ public final class PijiaguDebugCommand {
                                     })))
                     .then(CommandManager.literal("spawnnow").executes(ctx -> {
                         ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
+                        ServerWorld world = ctx.getSource().getWorld();
+                        if (!world.getGameRules().getBoolean(SmfsAddon.DO_PIJIAGU_SPAWNING)) {
+                            send(player, "§c皮嫁骨自然生成已由 doPijiaguSpawning 关闭");
+                            return 0;
+                        }
                         boolean ok = com.example.smfsaddon.pijiagu.PijiaguSpawns.forceSpawn(
-                                (ServerWorld) player.getWorld(), player);
+                                world, player);
                         send(player, ok ? "§7已生成一只" : "§c附近太亮 / 已满 3 只 / 没找到合适地面");
                         return 1;
                     }))

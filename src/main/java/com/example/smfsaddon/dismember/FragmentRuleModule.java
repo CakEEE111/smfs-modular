@@ -9,6 +9,10 @@ import net.minecraft.server.world.ServerWorld;
 import java.util.function.BooleanSupplier;
 
 public interface FragmentRuleModule {
+    default double nativeRange(double sourceRange) {
+        return sourceRange;
+    }
+
     default Goal createGoal(GhostFragmentEntity fragment, BooleanSupplier enabled) {
         return null;
     }
@@ -25,6 +29,10 @@ public interface FragmentRuleModule {
     }
 
     default boolean strikeOnNativeMatch(GhostFragmentEntity fragment, PlayerEntity player) {
+        return false;
+    }
+
+    default boolean useDirectNativeAttack() {
         return false;
     }
 

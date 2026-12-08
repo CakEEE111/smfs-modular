@@ -69,6 +69,8 @@ public final class PijiaguSpawns {
     }
 
     private static boolean attempt(ServerWorld world, ServerPlayerEntity player) {
+        if (!world.getGameRules().getBoolean(SmfsAddon.DO_PIJIAGU_SPAWNING)) return false;
+
         long bones = world.getEntitiesByClass(PijiaguBoneEntity.class,
                 player.getBoundingBox().expand(64.0D), Entity::isAlive).size();
         long skins = world.getEntitiesByClass(PijiaguSkinEntity.class,

@@ -28,7 +28,7 @@ public abstract class FragmentTamingMixin {
         ItemStack item = original.call(type, tag);
         if (!FragmentContainment.isFragmentBox(tag)) return item;
         if (item.isEmpty() || item.isOf(ModItems.CONTROL_SLOT)) item = FragmentContainment.fallbackTamed(tag);
-        FragmentContainment.markTamed(item, FragmentContainment.boxedPercent(tag));
+        FragmentContainment.markTamed(item, FragmentContainment.boxedUnits(tag));
         return item;
     }
 

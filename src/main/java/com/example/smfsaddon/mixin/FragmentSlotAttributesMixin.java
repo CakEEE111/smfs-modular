@@ -41,7 +41,7 @@ public abstract class FragmentSlotAttributesMixin {
     @Inject(method = "recalculateSpiritAttributesForSlot", at = @At("RETURN"))
     private static void smfsaddon$saveFragmentUpgrade(PlayerEntity player, int slot, int oldLevel, int newLevel,
                                                       CallbackInfo callback) {
-        if (oldLevel != newLevel && FragmentContainment.percent(PlayerEvents.getGhostSlotItem(player, slot)) < 100) {
+        if (oldLevel != newLevel && FragmentContainment.isFragment(PlayerEvents.getGhostSlotItem(player, slot))) {
             PlayerEvents.saveDataToPlayer(player, PlayerEvents.getCachedData(player));
         }
     }

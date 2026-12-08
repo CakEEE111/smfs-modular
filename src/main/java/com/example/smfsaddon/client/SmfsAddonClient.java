@@ -10,8 +10,13 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.screen.ingame.HandledScreens;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -47,6 +52,14 @@ public class SmfsAddonClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        FabricLoader.getInstance().getModContainer(SmfsAddon.MOD_ID).ifPresent(container -> {
+            if (!ResourceManagerHelper.registerBuiltinResourcePack(
+                    new Identifier(SmfsAddon.MOD_ID, "ghost_porcelain_visual"), container,
+                    Text.literal("Ghost Porcelain - Kiln Model"), ResourcePackActivationType.ALWAYS_ENABLED)) {
+                SmfsAddon.LOGGER.warn("Could not register the ghost porcelain resource pack");
+            }
+        });
+        GoldenContainerHeldModel.register();
         registerRenderer();
         registerKeyBindings();
         registerFusionScreen();

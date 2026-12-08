@@ -237,7 +237,7 @@ public class GhostFusionScreenHandler extends ScreenHandler {
     private Identifier resolveGhostEntityType() {
         ItemStack ghost = ghostSlot.getStack(0);
         if (!(ghost.getItem() instanceof BaseGhostEyeItem eye)
-                || FragmentContainment.percent(ghost) < 100) {
+                || FragmentContainment.isFragment(ghost)) {
             return null;
         }
         return GhostGrafting.entityTypeOf(eye.getGhostType());

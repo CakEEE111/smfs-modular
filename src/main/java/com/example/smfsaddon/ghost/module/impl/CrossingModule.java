@@ -1,11 +1,13 @@
 package com.example.smfsaddon.ghost.module.impl;
 
 import com.example.smfsaddon.crossing.GhostRuleCrossing;
+import com.example.smfsaddon.entity.GhostFragmentEntity;
 import com.example.smfsaddon.ghost.module.GhostCodexEntry;
 import com.example.smfsaddon.ghost.module.GhostModuleContext;
 import com.example.smfsaddon.ghost.module.GhostModuleData;
 import com.example.smfsaddon.ghost.module.GhostOnlyModule;
 import com.example.smfsaddon.ghost.module.GhostRule;
+import com.example.smfsaddon.ghost.module.GhostRuleTuning;
 import com.example.smfsaddon.ghost.module.event.GhostAttackRuleEvent;
 import com.example.smfsaddon.ghost.module.event.GhostEvent;
 import com.xie.smfs.entity.GhostEntity;
@@ -32,6 +34,7 @@ import java.util.List;
 public final class CrossingModule implements GhostOnlyModule {
 
     public static final Identifier ID = new Identifier("smfsaddon", "crossing");
+    private static final Identifier STRIKE_RULE = new Identifier("smfsaddon", "crossing/strike");
 
     /** 借来的鬼种，逗号分隔，与本源规律同一种存法 */
     private static final String KEY_TYPES = "Types";
@@ -67,6 +70,10 @@ public final class CrossingModule implements GhostOnlyModule {
 
     public static List<Identifier> types(GhostModuleData data) {
         return parse(data, KEY_TYPES);
+    }
+
+    public static boolean isStrikeEnabled() {
+        return GhostRuleTuning.isEnabled(STRIKE_RULE);
     }
 
     public static void setTypes(GhostModuleData data, List<Identifier> types) {
@@ -125,12 +132,9 @@ public final class CrossingModule implements GhostOnlyModule {
 
     private static final class CrossedStrikeRule implements GhostRule {
 
-        private static final Identifier RULE_ID =
-                new Identifier("smfsaddon", "crossing/strike");
-
         @Override
         public Identifier id() {
-            return RULE_ID;
+            return STRIKE_RULE;
         }
 
         @Override
@@ -170,19 +174,21 @@ public final class CrossingModule implements GhostOnlyModule {
             }
 
             for (Identifier typeId : types(context.data())) {
-                if (!GhostRuleCrossing.ask(typeId, self, target)) {
+                boolean matches = self instanceof GhostFragmentEntity fragment
+                        ? fragment.matchesCrossedRule(typeId, target) : GhostRuleCrossing.ask(typeId, self, target);
+                if (!matches) {
                     continue;
                 }
                 // 命中之后才过冷却闸：冷却期内不表态（ABSTAIN），
                 // 让本体照常去问鬼自己的规律，原版的出手间隔就回来了。
                 // 注意闸门放在这里而不是循环之前 —— 否则"没命中"也会白吃 40 tick。
                 if (!GhostRuleCrossing.tryConsumeAllow(
-                        self.getUuid(), target.getUuid(), context.ticks())) {
+                        self.getUuid(), target.getUuid(), self.getWorld().getTime())) {
                     return;
                 }
                 // 只表态允许，不表态否决：
                 // 交错的意思是多一条杀你的理由，不是抹掉它自己的判断
-                attackEvent.allow();
+                attackEvent.allowCrossed(typeId);
                 return;
             }
         }

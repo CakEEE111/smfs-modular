@@ -13,13 +13,18 @@ record GhostFragmentPose(GhostSliceMesh.Piece piece, Vec3d leftAxis, Quaternionf
                          Vec3d leftHip, Vec3d rightHip) {
     private static final Leg[] GROUPS = Leg.values();
 
-    static GhostFragmentPose create(GhostSliceMesh.Split split, boolean positive, float sourceYaw, boolean anatomical) {
+    static GhostFragmentPose create(GhostSliceMesh.Split split, boolean positive, float sourceYaw, boolean anatomical,
+                                    boolean explicit) {
         GhostSliceMesh.Piece piece = positive ? split.positive() : split.negative();
+        GhostSliceMesh.Piece other = positive ? split.negative() : split.positive();
         Vec3d outward = positive ? split.normal().negate() : split.normal();
         Vec3d leftAxis = GhostCut.leftAxis(sourceYaw);
         boolean stepLeft = piece.hasLeg(Leg.LEFT);
         boolean stepRight = piece.hasLeg(Leg.RIGHT);
-        if (anatomical) {
+        if (explicit) {
+            stepLeft = piece.retainsFoot(Leg.LEFT, other);
+            stepRight = piece.retainsFoot(Leg.RIGHT, other);
+        } else if (anatomical) {
             if (Math.abs(outward.y) > 0.99) {
                 if (outward.y < 0) stepLeft = stepRight = false;
             } else {

@@ -24,6 +24,20 @@ final class GhostSliceMesh {
         boolean hasLeg(Leg leg) {
             return skin.stream().anyMatch(face -> face.leg() == leg);
         }
+
+        boolean retainsFoot(Leg leg, Piece other) {
+            double low = lowestLegPoint(leg);
+            return Double.isFinite(low) && low <= other.lowestLegPoint(leg) + 1.0e-4;
+        }
+
+        private double lowestLegPoint(Leg leg) {
+            double low = Double.POSITIVE_INFINITY;
+            for (Face face : skin) {
+                if (face.leg() != leg) continue;
+                for (Vertex vertex : face.vertices()) low = Math.min(low, vertex.position().y);
+            }
+            return low;
+        }
     }
 
     record Split(Piece negative, Piece positive, Vec3d normal, double negativeFraction, Vec3d leftHip, Vec3d rightHip) { }
@@ -85,7 +99,7 @@ final class GhostSliceMesh {
                 positiveSection.add(section(rim, normal.negate(), tangent, bitangent, leg));
             }
         }
-        if (negativeSection.isEmpty() || negativeSkin.isEmpty() || positiveSkin.isEmpty()) {
+        if (negativeSkin.isEmpty() || positiveSkin.isEmpty()) {
             return null;
         }
         return new Split(piece(negativeSkin, negativeSection), piece(positiveSkin, positiveSection), normal, negativeVolume / total,

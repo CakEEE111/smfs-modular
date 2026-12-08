@@ -5,12 +5,14 @@ import com.example.smfsaddon.ghost.module.GhostModuleContainer;
 import com.example.smfsaddon.ghost.module.GhostModuleData;
 import com.example.smfsaddon.ghost.module.GhostModuleDispatcher;
 import com.example.smfsaddon.ghost.module.LingyiHost;
+import com.example.smfsaddon.ghost.module.PlayerJumpTracker;
 import com.example.smfsaddon.ghost.module.impl.CrossingModule;
 import com.xie.smfs.entity.GhostEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.RegistryKey;
 import net.minecraft.util.Identifier;
 import net.minecraft.world.World;
 
@@ -21,6 +23,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
+import java.util.function.BiPredicate;
 
 /**
  * 灵异交错：让一只鬼除了自己的杀人规律，还会用别人的。
@@ -42,9 +46,11 @@ import java.util.UUID;
  *
  * <p>判断一次要造 N 个影子实体。老实现是每次 {@code type.create()} 一个新的、
  * 用完 discard —— 一次攻击 4 个，攻击又频繁，纯属给 GC 添活。
- * 这里按 {@code (世界, 类型)} 复用同一个影子，只改坐标。
+ * 这里按宿主和来源类型复用影子，宿主之间的规律状态彼此独立。
  */
 public final class GhostRuleCrossing {
+    private static final PlayerJumpTracker PLAYER_JUMPS = new PlayerJumpTracker();
+    private static final Map<Identifier, BiPredicate<GhostEntity, PlayerEntity>> PORTABLE_PREDICATES = new HashMap<>();
 
     /**
      * 难度 → 交错条数：随难度递增。
@@ -110,7 +116,7 @@ public final class GhostRuleCrossing {
     private static List<Identifier> pool;
 
     /** 影子实例缓存：类型 → 实例（不含世界，世界变了整体清空） */
-    private static final Map<Identifier, GhostEntity> SHADOWS = new HashMap<>();
+    private static final Map<GhostEntity, Map<Identifier, GhostEntity>> SHADOWS = new WeakHashMap<>();
 
     /** 造不出来的类型，记住别再试 */
     private static final Set<Identifier> UNAVAILABLE = new HashSet<>();
@@ -176,12 +182,21 @@ public final class GhostRuleCrossing {
     private static final int ASK_CACHE_LIMIT = 8192;
 
     /** 缓存键：谁问的、问的谁、用的谁的判定 */
-    private record AskKey(UUID host, UUID target, Identifier type) {
+    private record AskKey(RegistryKey<World> dimension, UUID host, UUID target, Identifier type) {
     }
 
-    private static World shadowWorld;
-
     private GhostRuleCrossing() {
+    }
+
+    static {
+        registerPredicate(new Identifier("smfs", "jump_ghost"),
+                (host, player) -> PLAYER_JUMPS.sample(player) && host.squaredDistanceTo(player) <= 32 * 32);
+    }
+
+    public static void registerPredicate(Identifier type, BiPredicate<GhostEntity, PlayerEntity> predicate) {
+        if (PORTABLE_PREDICATES.putIfAbsent(type, predicate) != null) {
+            throw new IllegalArgumentException("Duplicate portable ghost rule for " + type);
+        }
     }
 
     public static int countFor(World world) {
@@ -291,18 +306,20 @@ public final class GhostRuleCrossing {
      */
     public static boolean ask(Identifier typeId, GhostEntity host, PlayerEntity target) {
         World world = host.getWorld();
-        if (world == null || target == null || UNAVAILABLE.contains(typeId)) {
+        if (world == null || target == null || target.getWorld() != world) {
             return false;
         }
-        if (shadowWorld != world) {
-            SHADOWS.clear();
-            ASK_CACHE.clear();
-            shadowWorld = world;
+        var predicate = PORTABLE_PREDICATES.get(typeId);
+        if (predicate != null) {
+            boolean verdict = predicate.test(host, target);
+            record(host.getUuid(), typeId, verdict, true);
+            return verdict;
         }
+        if (UNAVAILABLE.contains(typeId)) return false;
 
         // ① 先看缓存：0.5 秒内的重复询问直接回答
         long now = world.getTime();
-        AskKey key = new AskKey(host.getUuid(), target.getUuid(), typeId);
+        AskKey key = new AskKey(world.getRegistryKey(), host.getUuid(), target.getUuid(), typeId);
         long[] cached = ASK_CACHE.get(key);
         if (cached != null && now < cached[0]) {
             boolean verdict = cached[1] != 0L;
@@ -310,8 +327,9 @@ public final class GhostRuleCrossing {
             return verdict;
         }
 
-        GhostEntity shadow = SHADOWS.get(typeId);
-        if (shadow == null) {
+        var hostShadows = SHADOWS.computeIfAbsent(host, ignored -> new HashMap<>());
+        GhostEntity shadow = hostShadows.get(typeId);
+        if (shadow == null || shadow.getWorld() != world) {
             EntityType<?> type = Registries.ENTITY_TYPE.getOrEmpty(typeId).orElse(null);
             if (type == null) {
                 UNAVAILABLE.add(typeId);
@@ -329,13 +347,15 @@ public final class GhostRuleCrossing {
                 return false;
             }
             ghostShadow.attackCooldown = 0;
-            SHADOWS.put(typeId, ghostShadow);
+            hostShadows.put(typeId, ghostShadow);
             shadow = ghostShadow;
         }
 
         try {
             // 影子摆到宿主所在位置，让鬼自己的坐标判断成立
-            shadow.setPosition(host.getX(), host.getY(), host.getZ());
+            shadow.refreshPositionAndAngles(host.getX(), host.getY(), host.getZ(), host.getYaw(), host.getPitch());
+            shadow.bodyYaw = host.bodyYaw;
+            shadow.setHeadYaw(host.getHeadYaw());
             boolean verdict = shadow.shouldAttackPlayer(target);
             if (ASK_CACHE.size() > ASK_CACHE_LIMIT) {
                 ASK_CACHE.clear();
@@ -422,7 +442,7 @@ public final class GhostRuleCrossing {
         HOST_STATS.clear();
         ASK_CACHE.clear();
         ALLOW_AT.clear();
-        shadowWorld = null;
+        PLAYER_JUMPS.clear();
     }
 
     /**

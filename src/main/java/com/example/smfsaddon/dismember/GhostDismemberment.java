@@ -13,6 +13,7 @@ import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.registry.tag.TagKey;
@@ -22,6 +23,7 @@ import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 
 public final class GhostDismemberment {
+    static final String ORIGINAL_RULES_ENABLED = "SmfsAddonOriginalRulesEnabled";
     public static final TagKey<EntityType<?>> DISMEMBERABLE_GHOSTS = TagKey.of(RegistryKeys.ENTITY_TYPE,
             new Identifier(SmfsAddon.MOD_ID, "dismemberable_ghosts"));
 
@@ -40,7 +42,7 @@ public final class GhostDismemberment {
     }
 
     public static void afterMediumAttack(LivingEntity ghost, PlayerEntity attacker) {
-        afterMediumAttack(ghost, attacker, null);
+        afterMediumAttack(ghost, attacker, null, ItemStack.EMPTY);
     }
 
     public static NbtCompound snapshot(LivingEntity ghost) {
@@ -50,28 +52,31 @@ public final class GhostDismemberment {
         original.remove("Passengers");
         original.remove("Leash");
         original.remove("CoffinNail");
-        if (ghost instanceof GhostEntity spirit && spirit.hasCoffinNail()) {
-            original.putBoolean("IsSuppressed", false);
+        if (ghost instanceof GhostEntity spirit) {
+            original.putBoolean(ORIGINAL_RULES_ENABLED, spirit.isKillingRulesEnabled());
+            if (spirit.hasCoffinNail()) original.putBoolean("IsSuppressed", false);
         }
         return original;
     }
 
-    public static boolean damageAndCut(LivingEntity target, DamageSource source, float amount, PlayerEntity attacker) {
+    public static boolean damageAndCut(LivingEntity target, DamageSource source, float amount, PlayerEntity attacker,
+                                       ItemStack weapon) {
         NbtCompound original = amount > 0 ? snapshot(target) : null;
         if (original == null) return target.damage(source, amount);
 
         float nonLethalDamage = Math.min(amount, Math.max(0, target.getHealth() - 1));
         boolean damaged = nonLethalDamage > 0 && target.damage(source, nonLethalDamage);
-        return afterMediumAttack(target, attacker, original) || damaged;
+        return afterMediumAttack(target, attacker, original, weapon) || damaged;
     }
 
-    public static boolean afterMediumAttack(LivingEntity ghost, PlayerEntity attacker, NbtCompound preCutSnapshot) {
+    public static boolean afterMediumAttack(LivingEntity ghost, PlayerEntity attacker, NbtCompound preCutSnapshot,
+                                            ItemStack weapon) {
         if (!(ghost.getWorld() instanceof ServerWorld world) || !supports(ghost)
                 || ghost.isRemoved() || !ghost.isAlive() || ghost.isInvisible()) {
             return false;
         }
         long seed = ghost.getRandom().nextLong();
-        GhostCut cut = GhostCut.anatomical(seed, ghost.bodyYaw);
+        GhostCut cut = SpearCutSettings.read(weapon).resolve(seed);
         GhostFragmentEntity first = SmfsAddon.GHOST_FRAGMENT.create(world);
         GhostFragmentEntity second = SmfsAddon.GHOST_FRAGMENT.create(world);
         if (first == null || second == null) {
@@ -81,6 +86,7 @@ public final class GhostDismemberment {
         first.initializeFrom(ghost, seed, cut, false, strike);
         second.initializeFrom(ghost, seed, cut, true, strike);
         NbtCompound original = preCutSnapshot == null ? snapshot(ghost) : preCutSnapshot;
+        FragmentRuleAllocation.assign(ghost, seed, first, second);
         first.linkFragment(second, original);
         second.linkFragment(first, original);
         if (!world.spawnEntity(first)) {
@@ -93,7 +99,8 @@ public final class GhostDismemberment {
         if (ghost instanceof GhostEntity spirit) GhostDeathHandler.markLegitimateRemoval(spirit);
         ghost.discard();
         attacker.sendMessage(Text.translatableWithFallback("message.smfsaddon.limb.split", "%s split into %s/%s fragments",
-                ghost.getDisplayName(), cut.firstPercent(), 100 - cut.firstPercent()).formatted(Formatting.GOLD), true);
+                ghost.getDisplayName(), GhostCut.percentText(cut.units(false)), GhostCut.percentText(cut.units(true)))
+                .formatted(Formatting.GOLD), true);
         return true;
     }
 }

@@ -7,7 +7,6 @@ import com.xie.smfs.manager.AdvancementManager;
 import com.xie.smfs.manager.GhostDomainManager;
 import com.xie.smfs.registry.ModEffects;
 import com.xie.smfs.registry.ModSounds;
-import com.xie.smfs.util.GhostUtils;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.ai.goal.Goal;
 import net.minecraft.entity.player.PlayerEntity;
@@ -80,7 +79,7 @@ final class FragmentPerformanceGoal extends Goal {
         long elapsed = fragment.getWorld().getTime() - started;
         if (kind != Kind.BECKON && elapsed / 20 > pulse) {
             pulse++;
-            float damage = (10 + pulse * 2) * fragment.percent() / 100.0F;
+            float damage = (10 + pulse * 2) * fragment.fraction();
             for (PlayerEntity player : fragment.getWorld().getPlayers()) {
                 if (affected(player)) FragmentRuleModules.strike(fragment, player, damage);
             }
@@ -118,16 +117,11 @@ final class FragmentPerformanceGoal extends Goal {
         for (int slot = 0; slot < PlayerEvents.GHOST_SLOT_COUNT; slot++) {
             if (!PlayerEvents.isGhostSlotOccupied(player, slot)) continue;
             var item = PlayerEvents.getGhostSlotItem(player, slot);
-            String ghostType = PlayerEvents.getGhostTypeInSlot(player, slot);
-            var ghost = ghostType == null || FragmentContainment.percent(item) > 0 ? null : GhostUtils.createGhostEntityByType(ghostType, world);
-            if (ghost != null) ghost.refreshPositionAndAngles(fragment.getX(), fragment.getY(), fragment.getZ(), fragment.getYaw(), 0);
-            boolean released = ghost != null && world.spawnEntity(ghost);
-            if (!released && !item.isEmpty()) {
-                released = world.spawnEntity(new ItemEntity(world, fragment.getX(), fragment.getY(), fragment.getZ(), item.copy()));
-            }
+            boolean released = !item.isEmpty()
+                    && world.spawnEntity(new ItemEntity(world, fragment.getX(), fragment.getY(), fragment.getZ(), item.copy()));
             if (released) {
                 PlayerEvents.clearGhostSlot(player, slot);
-                player.damage(ModDamageSources.ghost(world), 6.0F * fragment.percent() / 100.0F);
+                player.damage(ModDamageSources.ghost(world), 6.0F * fragment.fraction());
                 GhostDomainManager.disableGhostDomain(player);
             }
             return;

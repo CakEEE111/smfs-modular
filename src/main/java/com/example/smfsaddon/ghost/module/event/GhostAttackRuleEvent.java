@@ -21,6 +21,7 @@ public final class GhostAttackRuleEvent implements GhostEvent {
     private final PlayerEntity player;
 
     private AttackVerdict verdict = AttackVerdict.ABSTAIN;
+    private Identifier crossedType;
 
     public GhostAttackRuleEvent(PlayerEntity player) {
         this.player = player;
@@ -39,12 +40,23 @@ public final class GhostAttackRuleEvent implements GhostEvent {
         return verdict;
     }
 
+    public Identifier crossedType() {
+        return crossedType;
+    }
+
     /**
      * 表态允许。已有明确表态时不覆盖，避免规则之间互相抢话。
      */
     public void allow() {
         if (verdict == AttackVerdict.ABSTAIN) {
             verdict = AttackVerdict.ALLOW;
+        }
+    }
+
+    public void allowCrossed(Identifier type) {
+        if (verdict == AttackVerdict.ABSTAIN) {
+            allow();
+            crossedType = type;
         }
     }
 

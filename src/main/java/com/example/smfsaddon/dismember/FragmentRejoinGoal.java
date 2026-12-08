@@ -60,8 +60,7 @@ public final class FragmentRejoinGoal extends Goal {
         fragment.getLookControl().lookAt(partner, 30, 30);
         if (world.getTime() < nextPath) return;
         nextPath = world.getTime() + RETRY_INTERVAL;
-        if (fragment.squaredDistanceTo(partner) <= 2.25 && fragment.getVisibilityCache().canSee(partner)
-                && tryRejoin(world, fragment, partner)) return;
+        if (tryRejoin(world, fragment, partner)) return;
         var navigation = fragment.getNavigation();
         if (!navigation.startMovingTo(partner, 1.15)) {
             Vec3d step = FuzzyTargeting.findTo(fragment, 12, 5, partner.getPos());
@@ -73,6 +72,8 @@ public final class FragmentRejoinGoal extends Goal {
         Vec3d midpoint = first.getPos().lerp(second.getPos(), 0.5);
         NbtCompound original = first.rejoinData(second);
         if (original.containsUuid("UUID") && world.getEntity(original.getUuid("UUID")) != null) return false;
+        boolean hasSnapshot = !first.originalSnapshot().isEmpty() || !second.originalSnapshot().isEmpty();
+        if (hasSnapshot) original.putBoolean("SmfsAddonRestoredFromFragments", true);
         if (!(EntityType.getEntityFromNbt(original, world).orElse(null) instanceof LivingEntity restored)) return false;
         if (restored instanceof GhostDreamEntity dream && first.fragmentOwnerId() != null) {
             var owner = world.getPlayerByUuid(first.fragmentOwnerId());
@@ -80,7 +81,7 @@ public final class FragmentRejoinGoal extends Goal {
             dream.setOwner(owner);
             dream.setTamed(true);
         }
-        if (first.originalSnapshot().isEmpty() && second.originalSnapshot().isEmpty()) {
+        if (!hasSnapshot) {
             for (EntityAttribute attribute : new EntityAttribute[] {EntityAttributes.GENERIC_MAX_HEALTH,
                     EntityAttributes.GENERIC_MOVEMENT_SPEED, EntityAttributes.GENERIC_ATTACK_DAMAGE, EntityAttributes.GENERIC_ARMOR,
                     EntityAttributes.GENERIC_ARMOR_TOUGHNESS, EntityAttributes.GENERIC_KNOCKBACK_RESISTANCE}) {
@@ -92,14 +93,22 @@ public final class FragmentRejoinGoal extends Goal {
         if (restored instanceof GhostEntity ghost) {
             int spirit = first.getSpiritualStrength() + second.getSpiritualStrength();
             ghost.setSpiritualStrength(Math.min(spirit, ghost.getMaxSpiritualStrength()));
-            ghost.setDeadlocked(spirit <= 0);
-            NbtCompound rules = first.ruleSnapshot();
-            if (rules.contains("Enabled")) ghost.setKillingRulesEnabled(rules.getBoolean("Enabled"));
+            if (ghost.getMaxSpiritualStrength() > 0) ghost.setDeadlocked(spirit <= 0);
+            if (original.contains(GhostDismemberment.ORIGINAL_RULES_ENABLED)) {
+                ghost.setKillingRulesEnabled(original.getBoolean(GhostDismemberment.ORIGINAL_RULES_ENABLED));
+            } else {
+                NbtCompound rules = first.ruleSnapshot();
+                if (rules.contains("Enabled")) ghost.setKillingRulesEnabled(rules.getBoolean("Enabled"));
+            }
         }
-        for (Vec3d position : new Vec3d[] {midpoint, first.getPos(), second.getPos()}) {
+        Vec3d[] positions = {midpoint, first.getPos(), second.getPos()};
+        for (Vec3d position : positions) {
             restored.refreshPositionAndAngles(position.x, position.y, position.z, first.getYaw(), 0);
             restored.setVelocity(Vec3d.ZERO);
-            if (world.getBlockCollisions(restored, restored.getBoundingBox()).iterator().hasNext()) continue;
+            var feet = restored.getBlockPos();
+            if (!world.isInBuildLimit(feet) || !world.getChunkManager().isChunkLoaded(feet.getX() >> 4, feet.getZ() >> 4)
+                    || !world.getWorldBorder().contains(feet)
+                    || world.getBlockCollisions(restored, restored.getBoundingBox()).iterator().hasNext()) continue;
             if (!world.spawnEntity(restored)) return false;
             first.discard();
             second.discard();

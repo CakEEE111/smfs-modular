@@ -1,6 +1,7 @@
 package com.example.smfsaddon.mixin;
 
 import com.example.smfsaddon.dismember.FragmentContainment;
+import com.example.smfsaddon.dismember.GhostCut;
 import com.example.smfsaddon.entity.GhostFragmentEntity;
 import com.xie.smfs.item.GoldenContainerItem;
 import net.minecraft.client.item.TooltipContext;
@@ -59,6 +60,6 @@ public abstract class GoldenContainerFragmentMixin {
                                                 TooltipContext context, CallbackInfo callback) {
         if (!FragmentContainment.isFragmentBox(stack.getNbt())) return;
         tooltip.add(Text.translatableWithFallback("item.smfsaddon.fragment.percent", "灵异拼图完整度：%s%%",
-                FragmentContainment.boxedPercent(stack.getNbt())));
+                GhostCut.percentText(FragmentContainment.boxedUnits(stack.getNbt()))));
     }
 }

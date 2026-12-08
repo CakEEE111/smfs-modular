@@ -50,10 +50,10 @@ public final class FragmentAbilities {
     }
 
     public static boolean periodic(PlayerEntity player, String type, int interval) {
-        int percent = Math.round(fraction(player, type) * 100);
-        if (percent == 100) return true;
+        int units = Math.round(fraction(player, type) * GhostCut.WHOLE);
+        if (units == GhostCut.WHOLE) return true;
         long tick = Math.floorDiv(player.getWorld().getTime(), interval);
-        return Math.floorMod(tick * percent, 100) < percent;
+        return Math.floorMod(tick * units, GhostCut.WHOLE) < units;
     }
 
     public static void duringFistAttack(PlayerEntity player, Runnable attack) {

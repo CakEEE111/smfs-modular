@@ -1,6 +1,7 @@
 package com.example.smfsaddon.mixin;
 
 import com.example.smfsaddon.dismember.GhostDismemberment;
+import com.example.smfsaddon.dismember.SpearCutSettings;
 import com.xie.smfs.Smfs;
 import com.xie.smfs.entity.GhostEntity;
 import com.xie.smfs.item.FissuredSpearPurpleItem;
@@ -46,7 +47,8 @@ public abstract class WishSpearRemoteAttackMixin {
         }
         if (!(target instanceof GhostEntity)) return;
         info.cancel();
-        ((SpearMediumAttackInvoker) spear).smfsaddon$performMediumAttack(world, player, target);
+        SpearCutSettings.withWeapon(stack,
+                () -> ((SpearMediumAttackInvoker) spear).smfsaddon$performMediumAttack(world, player, target));
         player.getItemCooldownManager().set(spear, 100);
         if (FissuredSpearPurpleItem.isShowWishText(stack)) {
             player.sendMessage(Text.translatableWithFallback("message.smfsaddon.wish_spear.remote_attack",
@@ -58,8 +60,9 @@ public abstract class WishSpearRemoteAttackMixin {
             target = "Lnet/minecraft/entity/LivingEntity;damage(Lnet/minecraft/entity/damage/DamageSource;F)Z"))
     private static boolean smfsaddon$wishCutLivingHost(LivingEntity target, DamageSource source, float amount,
                                                   ServerPlayerEntity player, int targetId) {
-        return player.getMainHandStack().getItem() instanceof WishSpearItem
-                ? GhostDismemberment.damageAndCut(target, source, amount, player) : target.damage(source, amount);
+        ItemStack stack = player.getMainHandStack();
+        return stack.getItem() instanceof WishSpearItem
+                ? GhostDismemberment.damageAndCut(target, source, amount, player, stack) : target.damage(source, amount);
     }
 
     @Unique

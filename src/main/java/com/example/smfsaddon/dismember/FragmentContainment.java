@@ -18,13 +18,14 @@ import net.minecraft.util.Identifier;
 public final class FragmentContainment {
     private static final String PIECE = "SmfsAddonContainedFragment";
     private static final String PERCENT = "SmfsAddonFragmentPercent";
+    private static final String UNITS = "SmfsAddonFragmentUnits";
     private static final String STATS = "SmfsAddonFragmentStats";
 
     private FragmentContainment() {
     }
 
     public static boolean contain(ItemStack box, GhostFragmentEntity fragment) {
-        if (GoldenContainerItem.hasGhost(box) || !fragment.isAlive() || fragment.percent() == 0) return false;
+        if (GoldenContainerItem.hasGhost(box) || !fragment.isAlive() || !GhostCut.isFragment(fragment.units())) return false;
         String source = fragment.appearance().getString("Type");
         if (source.isEmpty()) return false;
         NbtCompound contained = new NbtCompound();
@@ -69,16 +70,23 @@ public final class FragmentContainment {
         return false;
     }
 
-    public static int percent(ItemStack stack) {
-        return stack.hasNbt() ? validPercent(stack.getNbt().getInt(PERCENT)) : 100;
+    public static int units(ItemStack stack) {
+        if (!stack.hasNbt()) return GhostCut.WHOLE;
+        NbtCompound tag = stack.getNbt();
+        int units = tag.contains(UNITS) ? tag.getInt(UNITS) : GhostCut.legacyUnits(tag.getInt(PERCENT));
+        return GhostCut.isFragment(units) ? units : GhostCut.WHOLE;
+    }
+
+    public static boolean isFragment(ItemStack stack) {
+        return units(stack) < GhostCut.WHOLE;
     }
 
     public static float fraction(ItemStack stack) {
-        return percent(stack) / 100.0F;
+        return units(stack) / (float) GhostCut.WHOLE;
     }
 
-    public static int boxedPercent(NbtCompound tag) {
-        return isFragmentBox(tag) ? validPercent(piece(tag).getCompound("Fragment").getInt("Percent")) : 100;
+    public static int boxedUnits(NbtCompound tag) {
+        return isFragmentBox(tag) ? GhostCut.appearanceUnits(piece(tag).getCompound("Fragment")) : GhostCut.WHOLE;
     }
 
     public static ItemStack fallbackTamed(NbtCompound tag) {
@@ -109,14 +117,12 @@ public final class FragmentContainment {
         return tag.getCompound(GoldenContainerItem.GHOST_NBT_KEY).getCompound(PIECE);
     }
 
-    public static void markTamed(ItemStack stack, int percent) {
-        if (stack.isEmpty() || percent >= 100) return;
+    public static void markTamed(ItemStack stack, int units) {
+        if (stack.isEmpty() || !GhostCut.isFragment(units)) return;
         Text name = stack.getName();
-        stack.getOrCreateNbt().putInt(PERCENT, percent);
-        stack.setCustomName(Text.translatableWithFallback("item.smfsaddon.fragment.tamed", "%s（%s%% 拼图）", name, percent));
-    }
-
-    private static int validPercent(int percent) {
-        return percent == 40 || percent == 50 || percent == 60 ? percent : 100;
+        stack.getOrCreateNbt().putInt(UNITS, units);
+        stack.removeSubNbt(PERCENT);
+        stack.setCustomName(Text.translatableWithFallback("item.smfsaddon.fragment.tamed", "%s (%s%% fragment)",
+                name, GhostCut.percentText(units)));
     }
 }

@@ -1,5 +1,6 @@
 package com.example.smfsaddon.ghost.module;
 
+import com.example.smfsaddon.entity.GhostFragmentEntity;
 import com.example.smfsaddon.ghost.module.event.GhostAttackRuleEvent;
 import com.example.smfsaddon.ghost.module.event.GhostDamagedEvent;
 import com.example.smfsaddon.ghost.module.event.GhostEvent;
@@ -27,6 +28,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * 厉鬼模块调度器。
@@ -102,13 +104,21 @@ public final class GhostModuleDispatcher {
      * <p>职责：推进自然复苏、派发 tick 事件、按需扫描邻近玩家。
      */
     public static void tick(LingyiHost host) {
+        tick(host, true);
+    }
+
+    public static void tickInherited(LingyiHost host) {
+        tick(host, false);
+    }
+
+    private static void tick(LingyiHost host, boolean assembleCombos) {
         GhostModuleContainer container = host.modules();
         if (container.isEmpty()) {
             return;
         }
 
         // 协同先于模块调度：让「刚拼上的组合」这一 tick 就能生效
-        syncCombos(host);
+        if (assembleCombos) syncCombos(host);
 
         // 邻近扫描只依赖空间能力 —— 之前写成「必须有 GhostEntity」，
         // 导致方块/道具宿主上的扫描永远不触发。这正是加非实体宿主才暴露出来的。
@@ -241,13 +251,19 @@ public final class GhostModuleDispatcher {
      * 让调用方回落到原有逻辑。
      */
     public static AttackVerdict attackVerdict(LingyiHost host, PlayerEntity player) {
-        GhostModuleContainer container = host.modules();
-        if (container.isEmpty()) {
-            return AttackVerdict.ABSTAIN;
-        }
+        return evaluateAttack(host, player).verdict();
+    }
 
+    public static GhostAttackRuleEvent evaluateAttack(LingyiHost host, PlayerEntity player) {
+        return evaluateAttack(host, player, ignored -> true);
+    }
+
+    public static GhostAttackRuleEvent evaluateAttack(LingyiHost host, PlayerEntity player, Predicate<Identifier> inRange) {
+        GhostModuleContainer container = host.modules();
         GhostAttackRuleEvent event = new GhostAttackRuleEvent(player);
+        if (container.isEmpty()) return event;
         for (GhostModuleData data : new ArrayList<>(container.all())) {
+            if (!inRange.test(data.moduleId())) continue;
             GhostModule module = GhostModuleRegistry.get(data.moduleId());
             if (module == null) {
                 continue;
@@ -257,7 +273,7 @@ public final class GhostModuleDispatcher {
             }
             dispatch(new GhostModuleContext(host, module, data), event);
         }
-        return event.verdict();
+        return event;
     }
 
     public static boolean matchesKillingRule(GhostEntity ghost, PlayerEntity player) {
@@ -445,6 +461,7 @@ public final class GhostModuleDispatcher {
         Vec3d origin = spatial.position();
         double radiusSq = radius * radius;
         for (PlayerEntity player : world.getPlayers()) {
+            if (context.ghost() instanceof GhostFragmentEntity fragment && !fragment.canTarget(player)) continue;
             double distanceSq = player.getPos().squaredDistanceTo(origin);
             if (distanceSq <= radiusSq) {
                 dispatch(context, new GhostNearbyPlayerEvent(player, distanceSq));

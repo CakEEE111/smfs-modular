@@ -16,6 +16,6 @@ public abstract class TamedFragmentItemMixin {
             target = "Lcom/xie/smfs/event/screen/GhostTamingScreenHandler;tryLockGhostAfterTaming"))
     private void smfsaddon$skipFragmentLock(PlayerEntity player, String type, Operation<Void> original,
                                              @Local(ordinal = 0) ItemStack stack) {
-        if (FragmentContainment.percent(stack) == 100) original.call(player, type);
+        if (!FragmentContainment.isFragment(stack)) original.call(player, type);
     }
 }

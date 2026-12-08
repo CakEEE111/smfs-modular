@@ -54,6 +54,7 @@ public class SmfsAddon implements ModInitializer {
     public static EntityType<KakarotGhostEntity> KAKAROT_GHOST;
     public static EntityType<GhostFragmentEntity> GHOST_FRAGMENT;
     public static GameRules.Key<GameRules.IntRule> GHOST_FRAGMENT_REJOIN_SECONDS;
+    public static GameRules.Key<GameRules.BooleanRule> DO_PIJIAGU_SPAWNING;
     public static Item TAMED_FRAGMENT;
     public static Item KAKAROT_GHOST_ITEM;
     /** 皮嫁骨·礼成体的驾驭容器 */
@@ -89,6 +90,8 @@ public class SmfsAddon implements ModInitializer {
         INSTANCE = this;
         GHOST_FRAGMENT_REJOIN_SECONDS = GameRuleRegistry.register("ghostFragmentRejoinSeconds", GameRules.Category.MOBS,
                 GameRuleFactory.createIntRule(300, 0));
+        DO_PIJIAGU_SPAWNING = GameRuleRegistry.register("doPijiaguSpawning", GameRules.Category.SPAWNING,
+                GameRuleFactory.createBooleanRule(false));
         GHOST_FRAGMENT = Registry.register(Registries.ENTITY_TYPE, new Identifier(MOD_ID, "ghost_fragment"),
                 EntityType.Builder.create(GhostFragmentEntity::new, net.minecraft.entity.SpawnGroup.MISC)
                         .setDimensions(0.6f, 0.7f).maxTrackingRange(8).trackingTickInterval(1).build("smfsaddon:ghost_fragment"));
@@ -196,6 +199,7 @@ public class SmfsAddon implements ModInitializer {
                 .register(com.example.smfsaddon.pijiagu.FeastSite::tick);
         com.example.smfsaddon.network.UnionSkillPacket.register();
         com.example.smfsaddon.network.PetSkillPacket.register();
+        com.example.smfsaddon.network.SpearCutConfigPacket.register();
         com.example.smfsaddon.block.HallBlocks.register();
         com.example.smfsaddon.pijiagu.PijiaguSpawns.register();
 

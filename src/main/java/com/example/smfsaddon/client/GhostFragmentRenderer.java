@@ -121,10 +121,10 @@ public final class GhostFragmentRenderer extends EntityRenderer<GhostFragmentEnt
         if (ghost instanceof PlayerGhostEntity playerGhost && appearance.contains("SkinOwner")) {
             playerGhost.setPlayerUuid(appearance.getString("SkinOwner"));
         }
-        return capture(ghost, bodyYaw, appearance.getInt("MissingParts"), appearance.getLong("Seed"), appearance.getBoolean("Anatomical"));
+        return capture(ghost, bodyYaw, appearance.getInt("MissingParts"), appearance);
     }
 
-    private static Snapshot capture(LivingEntity ghost, float yaw, int mask, long seed, boolean anatomical) {
+    static List<List<GhostSliceMesh.Face>> captureGeometry(LivingEntity ghost, float yaw, int mask) {
         var renderer = MinecraftClient.getInstance().getEntityRenderDispatcher().getRenderer(ghost);
         GhostLimbModel limbs = ghost instanceof GeoAnimatable animatable && renderer instanceof GeoEntityRenderer<?> geo
                 ? GhostLimbModel.forResource(GhostLimbModel.resource(geo.getGeoModel(), animatable)) : null;
@@ -137,13 +137,25 @@ public final class GhostFragmentRenderer extends EntityRenderer<GhostFragmentEnt
         } finally {
             captureSession = null;
         }
-        if (collector.geometry().isEmpty()) return null;
-        GhostCut cut = anatomical ? GhostCut.anatomical(seed, yaw) : GhostCut.fromSeed(seed);
-        for (int attempt = 0; attempt < (anatomical ? 1 : 4); attempt++) {
+        return collector.geometry();
+    }
+
+    private static Snapshot capture(LivingEntity ghost, float yaw, int mask, NbtCompound appearance) {
+        var geometry = captureGeometry(ghost, yaw, mask);
+        if (geometry.isEmpty()) return null;
+        boolean explicit = GhostCut.isExplicit(appearance);
+        boolean anatomical = !explicit && appearance.getBoolean("Anatomical");
+        GhostCut cut = GhostCut.fromAppearance(appearance);
+        long seed = appearance.getLong("Seed");
+        for (int attempt = 0; attempt < (explicit || anatomical ? 1 : 4); attempt++) {
             Vec3d normal = attempt == 0 ? cut.normal() : GhostCut.fromSeed(seed + 15731L * attempt).normal();
-            GhostSliceMesh.Split split = GhostSliceMesh.split(collector.geometry(), normal, cut.firstPercent() / 100.0);
-            if (split != null) return new Snapshot(renderer.getTexture(ghost), split,
-                    GhostFragmentPose.create(split, false, yaw, anatomical), GhostFragmentPose.create(split, true, yaw, anatomical));
+            GhostSliceMesh.Split split = GhostSliceMesh.split(geometry, normal, cut.firstUnits() / (double) GhostCut.WHOLE);
+            if (split != null) {
+                var renderer = MinecraftClient.getInstance().getEntityRenderDispatcher().getRenderer(ghost);
+                return new Snapshot(renderer.getTexture(ghost), split,
+                        GhostFragmentPose.create(split, false, yaw, anatomical, explicit),
+                        GhostFragmentPose.create(split, true, yaw, anatomical, explicit));
+            }
         }
         return null;
     }

@@ -96,6 +96,9 @@ public abstract class GhostEntityModuleMixin extends PathAwareEntity implements 
     @Unique
     private boolean smfsaddon$assemblyApplied;
 
+    @Unique
+    private boolean smfsaddon$restoredFromFragments;
+
     /**
      * 当前实例抽中的装配变体索引，-1 表示还没抽。
      *
@@ -210,6 +213,7 @@ public abstract class GhostEntityModuleMixin extends PathAwareEntity implements 
 
     @Inject(method = "writeCustomDataToNbt", at = @At("TAIL"))
     private void smfsaddon$saveModules(NbtCompound nbt, CallbackInfo callbackInfo) {
+        if ((Object) this instanceof GhostFragmentEntity) return;
         GhostModuleContainer container = ((LingyiHost) (Object) this).modules();
         if (!container.isEmpty()) {
             nbt.put("SmfsAddonModules", container.writeNbt());
@@ -217,10 +221,14 @@ public abstract class GhostEntityModuleMixin extends PathAwareEntity implements 
         if (smfsaddon$variantIndex >= 0) {
             nbt.putInt("SmfsAddonVariant", smfsaddon$variantIndex);
         }
+        if (smfsaddon$restoredFromFragments) nbt.putBoolean("SmfsAddonRestoredFromFragments", true);
     }
 
     @Inject(method = "readCustomDataFromNbt", at = @At("TAIL"))
     private void smfsaddon$loadModules(NbtCompound nbt, CallbackInfo callbackInfo) {
+        if ((Object) this instanceof GhostFragmentEntity) return;
+        smfsaddon$restoredFromFragments = nbt.getBoolean("SmfsAddonRestoredFromFragments");
+        if (smfsaddon$restoredFromFragments) smfsaddon$assemblyApplied = true;
         // 变体索引先读：装配时要靠它决定用哪套模块
         if (nbt.contains("SmfsAddonVariant")) {
             smfsaddon$variantIndex = nbt.getInt("SmfsAddonVariant");
@@ -262,6 +270,6 @@ public abstract class GhostEntityModuleMixin extends PathAwareEntity implements 
             )
     )
     private static boolean smfsaddon$resolveKillingRule(GhostEntity entity, PlayerEntity player) {
-        return GhostModuleDispatcher.matchesKillingRule(entity, player);
+        return !(entity instanceof GhostFragmentEntity) && GhostModuleDispatcher.matchesKillingRule(entity, player);
     }
 }

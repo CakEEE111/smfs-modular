@@ -1,6 +1,7 @@
 package com.example.smfsaddon.mixin;
 
 import com.example.smfsaddon.dismember.GhostDismemberment;
+import com.example.smfsaddon.dismember.SpearCutSettings;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.xie.smfs.entity.GhostEntity;
@@ -9,6 +10,7 @@ import com.xie.smfs.item.RustyFirewoodKnifeItem;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.Item;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,7 +25,8 @@ public abstract class SpearMediumAttackMixin {
     private void smfsaddon$cutLowSpiritGhost(World world, PlayerEntity player, LivingEntity target, CallbackInfo info) {
         if (target instanceof GhostEntity ghost && ghost.getMaxSpiritualStrength() < 1000) {
             NbtCompound original = GhostDismemberment.snapshot(ghost);
-            if (original != null && GhostDismemberment.afterMediumAttack(ghost, player, original)) info.cancel();
+            if (original != null && GhostDismemberment.afterMediumAttack(ghost, player, original,
+                    SpearCutSettings.mediumWeapon((Item) (Object) this))) info.cancel();
         }
     }
 
@@ -39,7 +42,7 @@ public abstract class SpearMediumAttackMixin {
     private void smfsaddon$afterMediumCut(World world, PlayerEntity player, LivingEntity target, CallbackInfo info,
                                          @Share("fragmentOrigin") LocalRef<NbtCompound> origin) {
         if (target instanceof GhostEntity ghost) {
-            GhostDismemberment.afterMediumAttack(ghost, player, origin.get());
+            GhostDismemberment.afterMediumAttack(ghost, player, origin.get(), SpearCutSettings.mediumWeapon((Item) (Object) this));
         }
     }
 
@@ -47,6 +50,6 @@ public abstract class SpearMediumAttackMixin {
             target = "Lnet/minecraft/entity/LivingEntity;damage(Lnet/minecraft/entity/damage/DamageSource;F)Z"))
     private boolean smfsaddon$cutLivingHost(LivingEntity target, DamageSource source, float amount,
                                            World world, PlayerEntity player, LivingEntity originalTarget) {
-        return GhostDismemberment.damageAndCut(target, source, amount, player);
+        return GhostDismemberment.damageAndCut(target, source, amount, player, SpearCutSettings.mediumWeapon((Item) (Object) this));
     }
 }

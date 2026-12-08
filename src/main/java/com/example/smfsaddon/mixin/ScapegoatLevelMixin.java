@@ -1,6 +1,7 @@
 package com.example.smfsaddon.mixin;
 
 import com.example.smfsaddon.dismember.FragmentAbilities;
+import com.example.smfsaddon.dismember.GhostCut;
 import com.example.smfsaddon.skill.FusedGhostIndex;
 import com.xie.smfs.common.events.PlayerEvents;
 import com.xie.smfs.item.ScapegoatGhostItem;
@@ -40,7 +41,8 @@ public abstract class ScapegoatLevelMixin {
         float ratio = FragmentAbilities.fraction(player, "scapegoat_ghost");
         if (ratio == 1.0F || player.getHealth() > damage) return;
         long tick = player.getWorld().getTime() + player.getUuid().getLeastSignificantBits();
-        if (Math.floorMod(tick * 47, 100) >= Math.round(ratio * 100)) callback.setReturnValue(false);
+        int sample = Math.floorMod(tick * 47, 100) * 100 + Math.floorMod(Math.floorDiv(tick, 100) * 47, 100);
+        if (sample >= Math.round(ratio * GhostCut.WHOLE)) callback.setReturnValue(false);
     }
 
     @Inject(method = "getScapegoatGhostLevel", at = @At("RETURN"), cancellable = true, remap = false)

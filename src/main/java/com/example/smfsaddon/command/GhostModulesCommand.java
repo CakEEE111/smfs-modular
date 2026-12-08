@@ -1,11 +1,10 @@
 package com.example.smfsaddon.command;
 
+import com.example.smfsaddon.dismember.GhostFragmentRules;
 import com.example.smfsaddon.entity.GhostFragmentEntity;
-import com.example.smfsaddon.dismember.FragmentRuleModules;
 import com.example.smfsaddon.ghost.module.GhostCombo;
 import com.example.smfsaddon.ghost.module.GhostComboRegistry;
 import com.example.smfsaddon.ghost.module.GhostModule;
-import com.example.smfsaddon.ghost.module.GhostModuleContainer;
 import com.example.smfsaddon.ghost.module.GhostModuleData;
 import com.example.smfsaddon.ghost.module.GhostModuleRegistry;
 import com.example.smfsaddon.ghost.module.GhostModules;
@@ -542,11 +541,7 @@ public final class GhostModulesCommand {
         Identifier typeId = Registries.ENTITY_TYPE.getId(ghost.getType());
 
         GhostFragmentEntity fragment = ghost instanceof GhostFragmentEntity piece ? piece : null;
-        GhostModuleContainer modules = GhostModules.of(ghost).modules();
-        if (fragment != null) {
-            modules = new GhostModuleContainer();
-            modules.readNbt(fragment.ruleSnapshot().getCompound("Modules"));
-        }
+        var modules = GhostModules.of(ghost).modules();
         List<GhostModuleData> all = List.copyOf(modules.all());
 
         int ruleTotal = 0;
@@ -580,17 +575,17 @@ public final class GhostModulesCommand {
         }
 
         if (fragment != null) {
-            String origin = fragment.appearance().getString("Type");
-            var sourceRules = FragmentRuleModules.forSource(origin);
-            String activeStatus = fragment.canUseInheritedRules() ? "启用" : "暂未活动";
+            var sourceRules = fragment.inheritedSourceRules();
+            long unlockSeconds = fragment.ruleUnlockSecondsRemaining();
+            String activeStatus = fragment.canUseInheritedRules() ? "启用"
+                    : unlockSeconds > 0 ? unlockSeconds + " 秒后解锁" : "暂未活动";
             for (var rule : sourceRules) {
                 ruleTotal++;
                 boolean enabled = rulesEnabled && rule.enabled();
                 if (!enabled) disabled++;
                 lines.add("  §7· §e" + rule.name() + " §8（" + (enabled ? activeStatus : "停用") + "）");
             }
-            if (sourceRules.isEmpty() && !"smfs:ghost_merchant".equals(origin) && !"smfsaddon:pijiagu_hall".equals(origin)
-                    && fragment.hasNativeKillingPredicate()) {
+            if (sourceRules.isEmpty() && fragment.hasNativeKillingPredicate()) {
                 ruleTotal++;
                 if (!rulesEnabled) disabled++;
                 lines.add("  §7· §e本体杀人判定 §8（" + (rulesEnabled ? activeStatus : "停用") + "）");
@@ -627,13 +622,19 @@ public final class GhostModulesCommand {
 
         // ===== 诊断 =====
         source.sendFeedback(() -> Text.literal("§8— 诊断 —"), false);
+        if (fragment != null && player != null) {
+            String protection = GhostFragmentRules.protectionReason(player);
+            if (protection != null) {
+                source.sendFeedback(() -> Text.literal("  §e· 当前玩家受保护（" + protection + "），拼图不会攻击你"), false);
+            }
+        }
 
         GhostModuleData nativeData = modules.get(com.example.smfsaddon.ghost.module.impl.NativeGhostRuleModule.ID);
         if (nativeData == null) {
             // 只有 3 只鬼有装配表，所以这是常态而不是异常 —— 别标成警告
             source.sendFeedback(() -> Text.literal(
                     fragment == null ? "  §7· 未装配源规律 §8（按本体自己的逻辑判定，交错照常生效）"
-                            : "  §7· 拼图沿用上方列出的来源规律"), false);
+                            : "  §7· 拼图只会使用分配到的规律"), false);
         } else {
             var bound = com.example.smfsaddon.ghost.module.impl.NativeGhostRuleModule
                     .boundTypes(nativeData);
@@ -658,7 +659,7 @@ public final class GhostModulesCommand {
                 if (cannotBuild) {
                     line = "    §8· §c" + name + " §8(" + borrowed.getPath() + ") 造不出影子，恒为假";
                 } else if (fragment != null) {
-                    line = "    §8· §7" + name + " §8（继承自来源厉鬼）";
+                    line = "    §8· §7" + name + " §8（分配给当前拼图）";
                 } else if (stat == null) {
                     line = "    §8· §7" + name + " §8(" + borrowed.getPath() + ") 本鬼还没问过";
                 } else {
@@ -694,6 +695,9 @@ public final class GhostModulesCommand {
         if (ruleTotal == 0 && fragment == null) {
             source.sendFeedback(() -> Text.literal(
                     "  §e⚠ 一条规则都没有 §8：这只鬼完全按本体硬编码逻辑行动"), false);
+        }
+        if (ruleTotal == 0 && fragment != null) {
+            source.sendFeedback(() -> Text.literal("  §7· 这块拼图没有分配到杀人规律"), false);
         }
         if (ruleTotal > 0 && disabled == 0 && conflict == 0 && nativeData != null) {
             source.sendFeedback(() -> Text.literal("  §a✓ 未发现异常"), false);
@@ -774,11 +778,9 @@ public final class GhostModulesCommand {
         source.sendFeedback(() -> Text.literal("最近鬼身上的规则："), false);
 
         boolean any = false;
-        GhostModuleContainer modules = GhostModules.of(ghost).modules();
+        var modules = GhostModules.of(ghost).modules();
         if (ghost instanceof GhostFragmentEntity fragment) {
-            modules = new GhostModuleContainer();
-            modules.readNbt(fragment.ruleSnapshot().getCompound("Modules"));
-            for (var rule : FragmentRuleModules.forSource(fragment.appearance().getString("Type"))) {
+            for (var rule : fragment.inheritedSourceRules()) {
                 any = true;
                 String line = "  - " + rule.id() + "  " + rule.name() + (rule.enabled() ? "" : "  [已停用]");
                 source.sendFeedback(() -> Text.literal(line), false);

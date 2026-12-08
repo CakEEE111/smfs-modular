@@ -2,9 +2,12 @@ package com.example.smfsaddon.entity;
 
 import com.example.smfsaddon.SmfsAddon;
 import com.example.smfsaddon.dismember.FragmentRejoinGoal;
+import com.example.smfsaddon.dismember.FragmentRuleModules;
 import com.example.smfsaddon.dismember.GhostCut;
 import com.example.smfsaddon.dismember.GhostFragmentRules;
 import com.example.smfsaddon.dismember.GhostLimbState;
+import com.example.smfsaddon.ghost.module.GhostModuleDispatcher;
+import com.example.smfsaddon.ghost.module.GhostModules;
 import com.xie.smfs.common.events.PlayerEvents;
 import com.xie.smfs.damage.ModDamageSources;
 import com.xie.smfs.entity.GhostEntity;
@@ -22,7 +25,6 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.MovementType;
 import net.minecraft.entity.ai.goal.ActiveTargetGoal;
 import net.minecraft.entity.ai.goal.MeleeAttackGoal;
-import net.minecraft.entity.ai.goal.RevengeGoal;
 import net.minecraft.entity.ai.goal.SwimGoal;
 import net.minecraft.entity.ai.goal.WanderAroundFarGoal;
 import net.minecraft.entity.attribute.DefaultAttributeContainer;
@@ -41,15 +43,18 @@ import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
 public final class GhostFragmentEntity extends GhostEntity {
     private static final int MAX_TUMBLE_TICKS = 80;
+    private static final int RULE_UNLOCK_TICKS = 60 * 20;
     private static final int MAX_RULE_PURSUIT_TICKS = 600;
     private static final TrackedData<NbtCompound> APPEARANCE = DataTracker.registerData(GhostFragmentEntity.class, TrackedDataHandlerRegistry.NBT_COMPOUND);
     private static final TrackedData<Float> ROLL = DataTracker.registerData(GhostFragmentEntity.class, TrackedDataHandlerRegistry.FLOAT);
@@ -64,8 +69,10 @@ public final class GhostFragmentEntity extends GhostEntity {
     private boolean unknownOwner;
     private final GhostFragmentRules rules = new GhostFragmentRules();
     private int rulePursuitTicks;
+    private Identifier crossedPursuit;
     private int ruleCooldown;
     private UUID partnerId;
+    private long rulesUnlockAt = -1;
     private long rejoinAfter = -1;
     private NbtCompound originalSnapshot = new NbtCompound();
 
@@ -103,14 +110,6 @@ public final class GhostFragmentEntity extends GhostEntity {
                 return !isDeadlocked() && !isSuppressed() && super.shouldContinue();
             }
         });
-        targetSelector.add(1, new RevengeGoal(this) {
-            @Override
-            public boolean canStart() {
-                LivingEntity attacker = GhostFragmentEntity.this.getAttacker();
-                return attacker != null && canTarget(attacker)
-                        && (!isWild() || !(attacker instanceof PlayerEntity)) && super.canStart();
-            }
-        });
         targetSelector.add(2, new ActiveTargetGoal<>(this, LivingEntity.class, 10, true, false, this::isHuntTarget));
     }
 
@@ -123,6 +122,7 @@ public final class GhostFragmentEntity extends GhostEntity {
     }
 
     public void initializeFrom(LivingEntity source, long seed, GhostCut cut, boolean positive, Vec3d strike) {
+        rulesUnlockAt = getWorld().getTime() + RULE_UNLOCK_TICKS;
         ownerId = ownerOf(source);
         if (ownerId == null && source instanceof GhostSlaveEntity slave) {
             NbtCompound data = new NbtCompound();
@@ -131,14 +131,14 @@ public final class GhostFragmentEntity extends GhostEntity {
         }
         if (source instanceof MobEntity mob && mob.getTarget() != null) originalTargetId = mob.getTarget().getUuid();
         startTumbling(MAX_TUMBLE_TICKS);
-        double fraction = cut.percent(positive) / 100.0;
+        int units = cut.units(positive);
+        double fraction = units / (double) GhostCut.WHOLE;
         double size = Math.cbrt(fraction);
         NbtCompound appearance = new NbtCompound();
         appearance.putString("Type", Registries.ENTITY_TYPE.getId(source.getType()).toString());
         appearance.putLong("Seed", seed);
-        appearance.putBoolean("Anatomical", true);
         appearance.putBoolean("Positive", positive);
-        appearance.putInt("Percent", cut.percent(positive));
+        cut.writeLocal(appearance);
         appearance.putInt("MissingParts", source instanceof GhostLimbState limbs ? limbs.smfsaddon$missingParts() : 0);
         appearance.putFloat("BodyYaw", source.bodyYaw);
         appearance.putFloat("HeadYaw", source.headYaw);
@@ -149,16 +149,18 @@ public final class GhostFragmentEntity extends GhostEntity {
             appearance.putString("SkinOwner", playerGhost.getPlayerUuid());
         }
         dataTracker.set(APPEARANCE, appearance);
-        setCustomName(Text.translatable("entity.smfsaddon.ghost_fragment.part", source.getDisplayName(), cut.percent(positive)));
+        setCustomName(Text.translatableWithFallback("entity.smfsaddon.ghost_fragment.part", "%s fragment (%s%%)",
+                source.getDisplayName(), GhostCut.percentText(units)));
         copyAttribute(source, EntityAttributes.GENERIC_MAX_HEALTH, fraction);
         copyAttribute(source, EntityAttributes.GENERIC_ATTACK_DAMAGE, fraction);
         copyAttribute(source, EntityAttributes.GENERIC_MOVEMENT_SPEED, fraction);
         copyAttribute(source, EntityAttributes.GENERIC_ARMOR, fraction);
         copyAttribute(source, EntityAttributes.GENERIC_ARMOR_TOUGHNESS, fraction);
         copyAttribute(source, EntityAttributes.GENERIC_KNOCKBACK_RESISTANCE, fraction);
-        setHealth((float) (source.getHealth() * fraction));
+        copyAttribute(source, EntityAttributes.GENERIC_FOLLOW_RANGE, 1);
+        setHealth(Math.min(getMaxHealth(), Math.max(1f, (float) (source.getHealth() * fraction))));
         if (source instanceof GhostEntity ghost) {
-            rules.capture(ghost);
+            rules.capture(this, ghost);
             setSpiritualStrength(cut.share(ghost.getSpiritualStrength(), positive));
             setMaxSpiritualStrength(cut.share(ghost.getMaxSpiritualStrength(), positive));
             setSpiritualDamage(cut.share(ghost.getSpiritualDamage(), positive));
@@ -178,7 +180,7 @@ public final class GhostFragmentEntity extends GhostEntity {
         }
 
         int sign = positive ? 1 : -1;
-        Vec3d normal = cut.normal();
+        Vec3d normal = cut.atYaw(source.bodyYaw).normal();
         Vec3d sideways = normal.multiply(1, 0, 1).normalize();
         if (sideways.lengthSquared() < 0.01) sideways = Vec3d.fromPolar(0, source.bodyYaw);
         Vec3d offset = sideways.multiply(sign * getWidth() * 0.53);
@@ -186,9 +188,10 @@ public final class GhostFragmentEntity extends GhostEntity {
         refreshPositionAndAngles(position.x, position.y, position.z, source.bodyYaw, 0);
         prevBodyYaw = bodyYaw = source.bodyYaw;
         if (!getWorld().isSpaceEmpty(this)) setPosition(source.getPos());
-        setVelocity(source.getVelocity().multiply(0.35).add(sideways.multiply(sign * 0.20 / size))
+        double inertia = Math.max(0.45, size);
+        setVelocity(source.getVelocity().multiply(0.35).add(sideways.multiply(sign * 0.20 / inertia))
                 .add(strike.multiply(0.08)).add(0, 0.22 + normal.y * sign * 0.10, 0));
-        spin = (float) (sign * 13 / size);
+        spin = (float) (sign * 13 / inertia);
         velocityDirty = true;
     }
 
@@ -233,12 +236,20 @@ public final class GhostFragmentEntity extends GhostEntity {
         return partner != this && partner.isAlive() && (partner.partnerId == null || getUuid().equals(partner.partnerId))
                 && own.contains("Seed") && other.contains("Seed") && own.getLong("Seed") == other.getLong("Seed")
                 && own.getString("Type").equals(other.getString("Type")) && Objects.equals(ownerId, partner.ownerId)
-                && own.getBoolean("Positive") != other.getBoolean("Positive") && percent() + partner.percent() == 100;
+                && own.getBoolean("Positive") != other.getBoolean("Positive")
+                && units() > 0 && partner.units() > 0 && units() + partner.units() == GhostCut.WHOLE;
     }
 
-    public int percent() {
-        int percent = appearance().getInt("Percent");
-        return percent == 40 || percent == 50 || percent == 60 ? percent : 0;
+    public int units() {
+        return GhostCut.appearanceUnits(appearance());
+    }
+
+    public float fraction() {
+        return units() / (float) GhostCut.WHOLE;
+    }
+
+    public int scaledTicks(int ticks) {
+        return units() == 0 ? 0 : Math.max(1, (int) ((ticks * (long) units() + GhostCut.WHOLE / 2) / GhostCut.WHOLE));
     }
 
     public NbtCompound originalSnapshot() {
@@ -247,6 +258,14 @@ public final class GhostFragmentEntity extends GhostEntity {
 
     public NbtCompound ruleSnapshot() {
         return rules.writeNbt();
+    }
+
+    public void setRuleSnapshot(NbtCompound snapshot) {
+        rules.readNbt(this, snapshot);
+    }
+
+    public List<FragmentRuleModules.Definition> inheritedSourceRules() {
+        return rules.sourceRules(appearance().getString("Type"));
     }
 
     public NbtCompound rejoinData(GhostFragmentEntity partner) {
@@ -311,8 +330,11 @@ public final class GhostFragmentEntity extends GhostEntity {
 
     @Override
     public boolean canTarget(LivingEntity other) {
-        return !isDeadlocked() && !isSuppressed() && !isAlly(other) && !(other instanceof PlayerEntity player && (unknownOwner
-                || GhostFragmentRules.isProtected(player))) && super.canTarget(other);
+        if (!canFight() || isAlly(other)) return false;
+        if (other instanceof PlayerEntity player) {
+            return !unknownOwner && player.canTakeDamage() && !GhostFragmentRules.isProtected(player);
+        }
+        return super.canTarget(other);
     }
 
     @Override
@@ -327,7 +349,7 @@ public final class GhostFragmentEntity extends GhostEntity {
 
     @Override
     protected void executeAttack(LivingEntity target) {
-        if (!isTumbling() && isTargetValid(target)) setTarget(target);
+        if (isTargetValid(target)) setTarget(target);
     }
 
     private boolean isWild() {
@@ -335,11 +357,24 @@ public final class GhostFragmentEntity extends GhostEntity {
     }
 
     public boolean inheritedKillingRulesEnabled() {
-        return isWild() && rules.enabled();
+        return isWild() && rules.enabled() && rules.hasAssignedRules();
     }
 
     public boolean canUseInheritedRules() {
-        return isAlive() && inheritedKillingRulesEnabled() && !isDeadlocked() && !isSuppressed() && !isTumbling() && !isAiDisabled();
+        return inheritedKillingRulesEnabled() && canFight();
+    }
+
+    public boolean matchesCrossedRule(Identifier type, PlayerEntity player) {
+        return canUseInheritedRules() && canTarget(player) && rules.matchesCrossedRule(this, type, player);
+    }
+
+    public long ruleUnlockSecondsRemaining() {
+        return Math.max(0, (rulesUnlockAt - getWorld().getTime() + 19) / 20);
+    }
+
+    private boolean canFight() {
+        return isAlive() && getWorld().getTime() >= rulesUnlockAt && !isDeadlocked() && !isSuppressed()
+                && !isTumbling() && !isAiDisabled();
     }
 
     public boolean isInheritedRuleReady() {
@@ -369,22 +404,25 @@ public final class GhostFragmentEntity extends GhostEntity {
         }
         if (!isWild()) return;
         if (target instanceof PlayerEntity) {
-            if (rulePursuitTicks > 0 && --rulePursuitTicks > 0) return;
+            if (rulePursuitTicks > 0 && --rulePursuitTicks > 0 && rules.canContinueCrossedPursuit(crossedPursuit)) return;
             setTarget(null);
+            rulePursuitTicks = 0;
+            crossedPursuit = null;
+            getNavigation().stop();
             target = null;
         }
-        if (target != null || !rules.enabled()) return;
+        if (target != null || !inheritedKillingRulesEnabled()) return;
         if (ruleCooldown > 0) {
             ruleCooldown--;
             return;
         }
-        double range = rules.prepare(this, appearance().getString("Type"));
         rules.beforeScan(this, world);
+        double range = rules.prepare(this, appearance().getString("Type"));
         for (PlayerEntity player : world.getPlayers()) {
             if (!player.isAlive() || !canTarget(player)) continue;
             var attack = rules.match(this, player, range > 0 && squaredDistanceTo(player) <= range * range);
-            if (attack == GhostFragmentRules.Attack.PURSUE) {
-                pursueRuleTarget(player);
+            if (attack.pursues()) {
+                pursueRuleTarget(player, attack.crossedType());
                 return;
             }
             if (attack == GhostFragmentRules.Attack.HIT) {
@@ -394,9 +432,10 @@ public final class GhostFragmentEntity extends GhostEntity {
         }
     }
 
-    private void pursueRuleTarget(PlayerEntity player) {
+    private void pursueRuleTarget(PlayerEntity player, Identifier crossedType) {
         setTarget(player);
         rulePursuitTicks = MAX_RULE_PURSUIT_TICKS;
+        crossedPursuit = crossedType;
         rules.resetModules();
     }
 
@@ -412,7 +451,8 @@ public final class GhostFragmentEntity extends GhostEntity {
             NbtCompound appearance = appearance();
             Vec3d normal = GhostCut.fromAppearance(appearance).normal();
             float rotation = (float) Math.toDegrees(Math.atan2(normal.horizontalLength(), normal.y));
-            restRoll = appearance.getBoolean("Anatomical") ? 0 : rotation - (appearance.getBoolean("Positive") ? 180 : 0);
+            restRoll = GhostCut.isExplicit(appearance) || appearance.getBoolean("Anatomical")
+                    ? 0 : rotation - (appearance.getBoolean("Positive") ? 180 : 0);
         }
     }
 
@@ -440,11 +480,14 @@ public final class GhostFragmentEntity extends GhostEntity {
         if (getWorld() instanceof ServerWorld world && isAlive()) {
             rules.bind(this, goalSelector);
             tickRecovery(world);
-            if (isDeadlocked() || isSuppressed()) {
-                setTarget(null);
-                if (world.getTime() < rejoinAfter) getNavigation().stop();
-            } else if (!isTumbling() && !isAiDisabled()) {
+            if (canFight()) {
+                if (isWild() && rules.enabled()) GhostModuleDispatcher.tickInherited(GhostModules.of(this));
                 tickKillingRules(world);
+            } else {
+                setTarget(null);
+                rulePursuitTicks = 0;
+                crossedPursuit = null;
+                if ((isDeadlocked() || isSuppressed()) && world.getTime() < rejoinAfter) getNavigation().stop();
             }
         }
         super.tick();
@@ -502,16 +545,17 @@ public final class GhostFragmentEntity extends GhostEntity {
 
     @Override
     public boolean tryAttack(Entity target) {
-        if (getWorld().isClient() || isTumbling() || !isAlive() || !(target instanceof LivingEntity living)
+        if (getWorld().isClient() || !(target instanceof LivingEntity living)
                 || !canTarget(living) || !getVisibilityCache().canSee(living)) {
             return false;
         }
         int spiritualDamage = getSpiritualDamage();
         if (living instanceof PlayerEntity player && isWild()) {
-            if (player != getTarget() || rulePursuitTicks <= 0 || !rules.enabled()) return false;
-            if (!rules.strikePlayer(this, player) && !hitPlayer(player)) return false;
+            if (player != getTarget() || rulePursuitTicks <= 0 || !rules.canContinueCrossedPursuit(crossedPursuit)) return false;
+            if (!(canUseInheritedRules() && rules.strikePlayer(this, player, crossedPursuit)) && !hitPlayer(player)) return false;
             setTarget(null);
             rulePursuitTicks = 0;
+            crossedPursuit = null;
             ruleCooldown = 20;
             return true;
         }
@@ -551,9 +595,11 @@ public final class GhostFragmentEntity extends GhostEntity {
     @Override
     public void handleSkillSpiritDamage(ServerPlayerEntity player, float amount) {
         if (getMaxSpiritualStrength() > 0) {
+            int previousSpirit = getSpiritualStrength();
             super.handleSkillSpiritDamage(player, amount);
+            if (!getWorld().isClient() && amount > 0) retaliate(player, getSpiritualStrength() < previousSpirit);
         } else {
-            damage(ModDamageSources.ghost(getWorld()), amount);
+            damage(getDamageSources().create(ModDamageSources.GHOST, player), amount);
         }
     }
 
@@ -564,12 +610,13 @@ public final class GhostFragmentEntity extends GhostEntity {
             discard();
             return true;
         }
-        if (canUseInheritedRules() && source.getAttacker() instanceof PlayerEntity player && canTarget(player)) {
+        if (isWild() && rules.enabled() && canFight()
+                && (!(source.getAttacker() instanceof PlayerEntity player) || canTarget(player))) {
             rules.bind(this, goalSelector);
-            if (rules.attackedBy(this, player)) pursueRuleTarget(player);
+            GhostModuleDispatcher.damaged(GhostModules.of(this), source, amount);
         }
+        int previousSpirit = getSpiritualStrength();
         if (getMaxSpiritualStrength() > 0 && source.isOf(ModDamageSources.GHOST) && source.getAttacker() == null) {
-            int previousSpirit = getSpiritualStrength();
             boolean processing = ModEvents.processingSpiritDamage.getAndSet(true);
             try {
                 return super.damage(source, amount) || getSpiritualStrength() < previousSpirit;
@@ -577,7 +624,27 @@ public final class GhostFragmentEntity extends GhostEntity {
                 ModEvents.processingSpiritDamage.set(processing);
             }
         }
-        return super.damage(source, amount);
+        float previousHealth = getHealth();
+        boolean damaged = super.damage(source, amount);
+        if (source.getAttacker() instanceof LivingEntity attacker) {
+            retaliate(attacker, getSpiritualStrength() < previousSpirit || getHealth() < previousHealth);
+        }
+        return damaged;
+    }
+
+    private void retaliate(LivingEntity attacker, boolean hurt) {
+        if (!isTargetValid(attacker)) return;
+        if (attacker instanceof PlayerEntity player && isWild()) {
+            var attack = GhostFragmentRules.Attack.NONE;
+            if (canUseInheritedRules()) {
+                rules.bind(this, goalSelector);
+                attack = rules.attackedBy(this, player);
+            }
+            if (attack.pursues()) pursueRuleTarget(player, attack.crossedType());
+            else if (hurt) pursueRuleTarget(player, null);
+        } else if (hurt) {
+            setTarget(attacker);
+        }
     }
 
     @Override
@@ -586,6 +653,7 @@ public final class GhostFragmentEntity extends GhostEntity {
         nbt.put("Fragment", appearance().copy());
         nbt.put("FragmentRules", rules.writeNbt());
         if (partnerId != null) nbt.putUuid("FragmentPartner", partnerId);
+        if (rulesUnlockAt >= 0) nbt.putLong("FragmentRulesUnlockAt", rulesUnlockAt);
         if (rejoinAfter >= 0) nbt.putLong("FragmentRejoinAfter", rejoinAfter);
         if (!originalSnapshot.isEmpty()) nbt.put("FragmentOrigin", originalSnapshot.copy());
         nbt.putFloat("FragmentRoll", dataTracker.get(ROLL));
@@ -601,11 +669,17 @@ public final class GhostFragmentEntity extends GhostEntity {
         super.readCustomDataFromNbt(nbt);
         if (isAlive() && deathTime > 0) deathTime = 0;
         dataTracker.set(APPEARANCE, nbt.getCompound("Fragment"));
-        rules.readNbt(nbt.getCompound("FragmentRules"));
+        NbtCompound snapshot = nbt.getCompound("FragmentRules").copy();
+        if (!snapshot.contains("Modules") && nbt.contains("SmfsAddonModules")) {
+            snapshot.put("Modules", nbt.getCompound("SmfsAddonModules"));
+        }
+        rules.readNbt(this, snapshot);
         partnerId = nbt.containsUuid("FragmentPartner") ? nbt.getUuid("FragmentPartner") : null;
+        rulesUnlockAt = nbt.contains("FragmentRulesUnlockAt") ? nbt.getLong("FragmentRulesUnlockAt") : -1;
         rejoinAfter = nbt.contains("FragmentRejoinAfter") ? nbt.getLong("FragmentRejoinAfter") : -1;
         originalSnapshot = nbt.getCompound("FragmentOrigin").copy();
         rulePursuitTicks = 0;
+        crossedPursuit = null;
         ruleCooldown = 0;
         previousRoll = nbt.getFloat("FragmentRoll");
         dataTracker.set(ROLL, previousRoll);
@@ -627,7 +701,7 @@ public final class GhostFragmentEntity extends GhostEntity {
         }
         if (!nbt.contains("RecoveryFactor")) {
             float recovery = originalSnapshot.contains("RecoveryFactor") ? originalSnapshot.getFloat("RecoveryFactor") : 0.2F;
-            setRecoveryFactor(getMaxSpiritualStrength() > 0 ? recovery * percent() / 100.0F : 0);
+            setRecoveryFactor(getMaxSpiritualStrength() > 0 ? recovery * fraction() : 0);
         }
     }
 }
